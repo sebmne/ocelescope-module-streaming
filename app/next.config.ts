@@ -14,6 +14,7 @@ const nextConfig: NextConfig = {
 	experimental: {
 		proxyClientMaxBodySize: "1000gb",
 		proxyTimeout: 30 * 60 * 1000,
+		agentUpgrade: "security",
 	},
 	transpilePackages: [...localModules],
 	rewrites: async () => [
