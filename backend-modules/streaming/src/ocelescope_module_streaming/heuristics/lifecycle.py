@@ -1,20 +1,22 @@
-"""The lifecycle heuristic (paper, Definitions "Lifecycle Heuristic" and "Expected Lifetime").
+"""The lifecycle heuristic (paper, Definition "Lifecycle Heuristic").
 
 For a buffer whose values carry an object type ot and a last activity a, a full buffer evicts the
 object that exceeds its expected lifetime the most:
 
-    H_LC(rho) = argmax_{o in keys(rho)} (|rho| - last(rho_o)) / life_rho(val_rho(o)).
+    h(b, (p_last, p_hist), i) = argmax_{o in dom(b)} (i - p_last(o)) / life(b(o)),
 
-The expected lifetime life(ot, a) in [T_int + 1, T_max] follows Mühlmeyer et al.: it is short if a
-often ends lifecycles of type ot, judged by a histogram of the evictions in rho. The histogram is a
-private buffer (U_type x U_act -> N) with capacity c_hist and LFU; every evict record (ot, a)
-increments its count.
+with ties broken by the fixed order on the keys. The expected lifetime life(ot, a) in
+[T_int + 1, T_max] follows Mühlmeyer et al.: it is short if a often ends lifecycles of type ot,
+judged by the histogram p_hist of the values of evicted objects.
 
-Private buffers: `last` holds (last(rho_o), ot, a) per buffered object, with the capacity of the
-served buffer; `histogram` is a `Buffer` with its own LFU heuristic.
+Private buffers: p_last holds the position of the last insertion of each object, with the
+capacity of the served buffer; p_hist is a `Buffer` (U_type x U_act -> N) with capacity c_hist and
+its own LFU. On insertion, u sets p_last(o); on eviction of (o, (ot, a)), it deletes o from p_last
+and increments p_hist[(ot, a)]; on deletion, it only deletes o from p_last.
 """
 
 import math
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -23,8 +25,10 @@ from ocelescope_module_streaming.framework import (
     Buffer,
     Clock,
     Heuristic,
+    KeyOrder,
     PrivateBuffer,
     PrivateBufferInfo,
+    least,
     register_heuristic,
 )
 from ocelescope_module_streaming.heuristics.cache import LFU
@@ -48,8 +52,11 @@ class LifecycleParams(BaseModel):
 
 
 def expected_lifetime(n_a: int, n: int, params: LifecycleParams) -> int:
-    """life(ot, a) for n_a evictions of (ot, a) among n evictions of type ot (Definition "Expected
-    Lifetime")."""
+    """life(ot, a), given n completed lifecycles of type ot, of which n_a end with a.
+
+    The confidence kappa is the lower bound of the Beta-binomial credible interval of Mühlmeyer
+    et al. that a ends a lifecycle of type ot.
+    """
     pi = (n_a + 1) / (n + 2)
     variance = (n_a + 1) * (n - n_a + 1) / ((n + 2) ** 2 * (n + 3))
     kappa = max(0.0, pi - params.z * math.sqrt(variance))
@@ -74,13 +81,13 @@ class Lifecycle(Heuristic[Any, Any]):
     name = "lifecycle"
     label = "Lifecycle"
     description = (
-        "Evicts the object that exceeds its expected lifetime the most: argmax (|ρ| − last(ρ_o)) / life(ot, a). "
+        "Evicts the object that exceeds its expected lifetime the most: argmax (i − p_last(o)) / life(b(o)). "
         "The lifetime is learned from a bounded histogram of evicted (object type, last activity) pairs."
     )
     Params = LifecycleParams
     needs_lifecycle_values = True
     private_info = (
-        PrivateBufferInfo("last", "last(ρ_o) with the object type and last activity of each object"),
+        PrivateBufferInfo("last", "p_last(o): the position of the last insertion of each object"),
         PrivateBufferInfo(
             "histogram",
             "(object type, activity) → number of evictions ending there",
@@ -89,20 +96,22 @@ class Lifecycle(Heuristic[Any, Any]):
         ),
     )
 
-    def __init__(self, capacity: int | None, clock: Clock, params: BaseModel | None = None) -> None:
-        super().__init__(capacity, clock, params)
+    def __init__(
+        self, capacity: int | None, clock: Clock, params: BaseModel | None = None, order: KeyOrder | None = None
+    ) -> None:
+        super().__init__(capacity, clock, params, order)
         assert isinstance(self.params, LifecycleParams)
         self.lifecycle_params: LifecycleParams = self.params
-        # (last(rho_o), ot, a), ordered by last insertion for tie-breaking.
-        self.last = PrivateBuffer[Any, tuple[int, str, str]]("last", capacity)
+        self.last = PrivateBuffer[Any, int]("last", capacity)
         histogram_capacity = self.lifecycle_params.c_hist
+        # The histogram has its own keys (ot, a), so its LFU breaks ties in their natural order,
+        # not in the order on the objects of the served buffer.
         self.histogram: Buffer[tuple[str, str], int] = Buffer(
             "histogram", histogram_capacity, LFU(histogram_capacity, clock), clock
         )
 
-    def on_insert(self, key: Any, value: Any, position: int, new: bool) -> None:
-        object_type, activity = lifecycle_pair(value)
-        self.last.set(key, (position, object_type, activity), to_end=True)
+    def on_insert(self, key: Any, value: Any, position: int) -> None:
+        self.last.set(key, position)
 
     def on_evict(self, key: Any, value: Any, position: int) -> None:
         self.last.remove(key)
@@ -115,26 +124,29 @@ class Lifecycle(Heuristic[Any, Any]):
         self.last.remove(key)
 
     def life(self, object_type: str, activity: str) -> int:
-        """life_rho(ot, a) for the current histogram."""
+        """life(ot, a) for the current histogram p_hist."""
         n = sum(count for (ot, _), count in self.histogram.items() if ot == object_type)
         return expected_lifetime(self.histogram.get((object_type, activity), 0), n, self.lifecycle_params)
 
-    def select(self, position: int) -> Any:
+    def select(self, content: Mapping[Any, Any], position: int) -> Any:
         totals: dict[str, int] = {}
         for (object_type, _), count in self.histogram.items():
             totals[object_type] = totals.get(object_type, 0) + count
         lifetimes: dict[tuple[str, str], int] = {}
-        best, best_score = None, -1.0
-        for key, (last, object_type, activity) in self.last.items():
-            pair = (object_type, activity)
+        best: list[Any] = []
+        best_score = -1.0
+        for key, value in content.items():
+            pair = lifecycle_pair(value)
             life = lifetimes.get(pair)
             if life is None:
                 n_a = self.histogram.get(pair, 0)
-                life = lifetimes[pair] = expected_lifetime(n_a, totals.get(object_type, 0), self.lifecycle_params)
-            score = (position - last) / life
+                life = lifetimes[pair] = expected_lifetime(n_a, totals.get(pair[0], 0), self.lifecycle_params)
+            score = (position - self.last[key]) / life
             if score > best_score:
-                best, best_score = key, score
-        return best
+                best, best_score = [key], score
+            elif score == best_score:
+                best.append(key)
+        return least(best, self.order)
 
     def private_buffers(self):
         return (self.last, self.histogram)

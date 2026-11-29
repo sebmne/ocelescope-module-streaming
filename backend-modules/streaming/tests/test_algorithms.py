@@ -3,7 +3,7 @@ from collections.abc import Iterable
 
 import pytest
 from ocelescope import OCEL
-from support import ITEM, LOG_PATH, ORDER, running_example
+from support import EXAMPLE_KEY_ORDER, ITEM, LOG_PATH, ORDER, running_example
 
 from ocelescope_module_streaming.algorithms import DirectlyFollows, LissOCDFG, LissTotem
 from ocelescope_module_streaming.framework import (
@@ -53,7 +53,8 @@ def test_unbounded_df_run_yields_the_offline_model() -> None:
 
 def test_df_bounded_run_of_the_paper() -> None:
     # Example "Bounded Run": capacity 4 and LRU for B_obj, 10 and LRU for the others.
-    algorithm = DirectlyFollows({"obj": lru(4), "arc": lru(10), "start": lru(10), "end": lru(10)})
+    buffers = {"obj": lru(4), "arc": lru(10), "start": lru(10), "end": lru(10)}
+    algorithm = DirectlyFollows(buffers, key_order=EXAMPLE_KEY_ORDER)
     model = run(algorithm, running_example())
     expected = offline_df(running_example())
     expected["starts"].add((ORDER, "pay"))  # the false start activity of o2

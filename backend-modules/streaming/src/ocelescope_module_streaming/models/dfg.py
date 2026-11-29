@@ -2,8 +2,9 @@
 
 from collections.abc import Mapping
 
-from ocelescope import DirectlyFollowsGraph
+from ocelescope import DirectlyFollowsGraph, Graph
 from ocelescope.resource.default.dfg import DFGActivity, DFGEdge, DFGObject
+from ocelescope.visualization.default.graph.layouting import DIRECTED_GRAPH_LAYOUT, GraphvizLayoutConfig
 
 Arc = tuple[str, str, str]
 """A directly-follows arc (source activity, target activity, object type)."""
@@ -12,12 +13,31 @@ Endpoint = tuple[str, str]
 """A start or end activity of an object type: (object type, activity)."""
 
 
+DFG_LAYOUT = GraphvizLayoutConfig(
+    engine="dot",
+    graphAttrs={**(DIRECTED_GRAPH_LAYOUT.graphAttrs or {}), "nodesep": 0.5, "ranksep": 0.9},
+)
+"""Graphviz dot, left to right, as pm4py draws OC-DFGs.
+
+Ocelescope's ELK preset routes a backward arc b -> a along the forward arc a -> b, so the two look
+like one double line with arrows at opposite ends; dot keeps them apart. The spacing is wider than
+in `DIRECTED_GRAPH_LAYOUT`, since activities are often joined by several arcs of different types.
+"""
+
+
+class DFG(DirectlyFollowsGraph):
+    def visualize(self) -> Graph:
+        # Start and end nodes are not pinned to the first and last rank, so dot places them next
+        # to their activities instead of drawing long arcs across the graph.
+        return self._visualize_graph().model_copy(update={"layout_config": DFG_LAYOUT})
+
+
 def build_ocdfg(
     arcs: Mapping[Arc, int],
     starts: Mapping[Endpoint, int],
     ends: Mapping[Endpoint, int],
     object_counts: Mapping[Arc | Endpoint, int] | None = None,
-) -> DirectlyFollowsGraph:
+) -> DFG:
     """Builds an OC-DFG from frequencies of arcs, start activities and end activities.
 
     Args:
@@ -41,14 +61,14 @@ def build_ocdfg(
     ]
     activities = sorted({name for e in edges for name in (e.source, e.target) if name is not None})
     object_types = sorted({e.object_type for e in edges})
-    return DirectlyFollowsGraph(
+    return DFG(
         activities=[DFGActivity(name=a) for a in activities],
         object_types=[DFGObject(name=t) for t in object_types],
         edges=edges,
     )
 
 
-def ocdfg_elements(dfg: DirectlyFollowsGraph) -> dict[str, set[tuple[str, ...]]]:
+def ocdfg_elements(dfg: DFG) -> dict[str, set[tuple[str, ...]]]:
     """The arcs, start activities and end activities of an OC-DFG, as sets."""
     result: dict[str, set[tuple[str, ...]]] = {"arcs": set(), "starts": set(), "ends": set()}
     for e in dfg.edges:

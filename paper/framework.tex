@@ -1,30 +1,3 @@
-% ---------------------------------------------------------------------------
-% Framework chapter. Requires amsmath, amssymb, amsthm, booktabs, algorithm,
-% algpseudocode, and tikz with the positioning library.
-% The universes \Utime, \Uact, \Uobj, \Utype, \Uattr, \Uval, \Uqual and the
-% notation for partial functions are assumed from the preliminaries; the
-% macros below are only fallbacks.
-% ---------------------------------------------------------------------------
-\providecommand{\mi}[1]{\mathit{#1}}
-\providecommand{\la}{\langle}
-\providecommand{\ra}{\rangle}
-\providecommand{\Utime}{\mathcal{U}_{\mi{time}}}
-\providecommand{\Uact}{\mathcal{U}_{\mi{act}}}
-\providecommand{\Uobj}{\mathcal{U}_{\mi{obj}}}
-\providecommand{\Utype}{\mathcal{U}_{\mi{type}}}
-\providecommand{\Uattr}{\mathcal{U}_{\mi{attr}}}
-\providecommand{\Uval}{\mathcal{U}_{\mi{val}}}
-\providecommand{\Uqual}{\mathcal{U}_{\mi{qual}}}
-\providecommand{\Uev}{\mathcal{U}_{\mi{ev}}}
-\providecommand{\Uoo}{\mathcal{U}_{\mi{o2o}}}
-\providecommand{\Uau}{\mathcal{U}_{\mi{au}}}
-\providecommand{\Uitem}{\mathcal{U}_{\mi{item}}}
-\providecommand{\Umod}{\mathcal{U}_{\mi{model}}}
-\providecommand{\pfun}{\nrightarrow}
-\providecommand{\restr}{\mathord{\upharpoonright}}
-\providecommand{\ocs}[2]{\ensuremath{\left\{\begin{smallmatrix} #1 \\ #2
-  \end{smallmatrix}\right\}}}
-
 \section{A Buffer-Based Streaming Framework}
 \label{sec:framework}
 
@@ -46,16 +19,18 @@ The framework separates what an algorithm remembers from how it forgets. An algo
   \node[lbl, right=of emit] (model) {model};
   \node[box, below=9mm of buf] (heur) {heuristics};
   \draw[->] (item) -- (upd);
-  \draw[<->] (upd) -- node[lbl, above] {$\mi{ins}$} (buf);
+  \draw[<->] (upd) -- node[lbl, above] {$\mi{ins}$, $\mi{del}$} (buf);
   \draw[->] (buf) -- (emit);
   \draw[->] (emit) -- (model);
-  \draw[->] ([xshift=-6mm]buf.south) -- node[lbl, left] {history $\rho$} ([xshift=-6mm]heur.north);
+  \draw[->] ([xshift=-6mm]buf.south) -- node[lbl, left] {records} ([xshift=-6mm]heur.north);
   \draw[->] ([xshift=6mm]heur.north) -- node[lbl, right] {key $x$} ([xshift=6mm]buf.south);
 \end{tikzpicture}
 \caption{Processing of stream item $s_i$.
-The function $\mi{upd}$ changes the buffers only by inserting keys.
+The function $\mi{upd}$ changes the buffers only by inserting and deleting
+keys.
 If a new key is inserted into a full buffer, the heuristic of the buffer
-selects a key $x$ from the history of the buffer, and $x$ is evicted.
+selects a key $x$ using its private buffers, $x$ is evicted, and its
+entry is returned to $\mi{upd}$.
 The function $\mi{emit}$ computes the current model from the buffers.}
 \label{fig:framework}
 \end{figure}
@@ -84,14 +59,17 @@ qualified event-to-object relations, and attribute values $d$.
 
 Let $s = (x, t) \in \Uitem$.
 The typed objects of $s$ are
-\begin{itemize}
-  \item $\mi{tobj}(s) = \{(o, \mi{ot}) \mid \exists_{q \in \Uqual}\
-        (o, \mi{ot}, q) \in R\}$ if $x = (a, R, d) \in \Uev$,
-  \item $\mi{tobj}(s) = \{(o_1, \mi{ot}_1), (o_2, \mi{ot}_2)\}$ if
-        $x = (o_1, \mi{ot}_1, q, o_2, \mi{ot}_2) \in \Uoo$, and
-  \item $\mi{tobj}(s) = \{(o, \mi{ot})\}$ if
-        $x = (o, \mi{ot}, \mi{attr}, v) \in \Uau$.
-\end{itemize}
+\[
+  \mi{tobj}(s) =
+  \begin{cases}
+    \{(o, \mi{ot}) \mid \exists_{q \in \Uqual}\ (o, \mi{ot}, q) \in R\}
+      & \text{if } x = (a, R, d) \in \Uev,\\
+    \{(o_1, \mi{ot}_1), (o_2, \mi{ot}_2)\}
+      & \text{if } x = (o_1, \mi{ot}_1, q, o_2, \mi{ot}_2) \in \Uoo,\\
+    \{(o, \mi{ot})\}
+      & \text{if } x = (o, \mi{ot}, \mi{attr}, v) \in \Uau.
+  \end{cases}
+\]
 The objects of $s$ are
 $\mi{obj}(s) = \{o \mid \exists_{\mi{ot} \in \Utype}\ (o, \mi{ot}) \in
 \mi{tobj}(s)\}$.
@@ -103,12 +81,14 @@ An object-centric event stream is a finite or infinite sequence
 $S = \la s_1, s_2, \dots \ra$ of stream items $s_i = (x_i, t_i) \in \Uitem$.
 For $i \ge 1$, $S_{\le i} = \la s_1, \dots, s_i \ra$ is the prefix of $S$
 up to $s_i$.
-$S$ is well-formed if and only if
+$S$ is well-formed if and only if both of the following conditions hold.
 \begin{enumerate}
-  \item[(i)] $t_i \le t_j$ for all $1 \le i \le j$, and
+  \item[(i)] $t_i \le t_j$ for all $1 \le i \le j$.
+        The items arrive in the order of their timestamps.
   \item[(ii)] $\mi{ot} = \mi{ot}'$ for all $i, j \ge 1$, $o \in \Uobj$, and
         $\mi{ot}, \mi{ot}' \in \Utype$ with $(o, \mi{ot}) \in \mi{tobj}(s_i)$
         and $(o, \mi{ot}') \in \mi{tobj}(s_j)$.
+        Each object has the same type in all items in which it occurs.
 \end{enumerate}
 \end{definition}
 
@@ -117,7 +97,7 @@ receive after $s_i$, i.e., the materialized event log.
 
 \begin{example}[Running Example]
 \label{ex:running}
-Consider an order-management process with the object types $\mi{order}$ and $\mi{item}$. An order is placed with its items ($\mi{place}$), each item is picked ($\mi{pick}$), and the order is paid ($\mi{pay}$) and shipped with its items ($\mi{ship}$). Each event $e_i$ of a log becomes the stream item $s_i = ((a_i, R_i, \emptyset), i)$ with timestamp $i$, where $R_i$ relates the objects of $e_i$ with the empty qualifier $\bot \in \Uqual$.
+Consider the order-management process with the object types $\mi{order}$ and $\mi{item}$. Each event $e_i$ of a log becomes the stream item $s_i = ((a_i, R_i, \emptyset), i)$ with timestamp $i$, where $R_i$ relates the objects of $e_i$ with the empty qualifier $\bot \in \Uqual$.
 
 For an easier representation, we follow~\cite{Muehlmeyer2026} and we write each item as its activity and its objects, with orders in the upper and items in the lower row:
 \[
@@ -149,76 +129,78 @@ A buffer is a tuple $B = (K, V, c, H)$ with a set of keys $K$, a set of
 values $V$, a capacity $c \in \mathbb{N}$ with $c \ge 1$, and a heuristic $H$.
 Its content is a partial function $b \in K \pfun V$ with
 $|\mi{dom}(b)| \le c$.
-For a key $k \in K$ and a value $v \in V$,
+For a key $k \in K$ and a value $v \in V$, deleting $k$ yields
+\[
+  \mi{del}(b, k) = b \restr (\mi{dom}(b) \setminus \{k\}),
+\]
+and inserting $k$ with value $v$ yields the new content and the evicted entry
 \[
   \mi{ins}(b, k, v) =
   \begin{cases}
-    b \oplus \{(k, v)\} & \text{if } k \in \mi{dom}(b) \ \vee\ |\mi{dom}(b)| < c,\\
-    (b \restr (\mi{dom}(b) \setminus \{x\})) \oplus \{(k, v)\}
-      & \text{otherwise,}
+    (b \oplus \{(k, v)\},\ \bot)
+      & \text{if } k \in \mi{dom}(b) \ \vee\ |\mi{dom}(b)| < c,\\
+    (\mi{del}(b, x) \oplus \{(k, v)\},\ (x, b(x))) & \text{otherwise,}
   \end{cases}
 \]
-where $\rho$ is the history of $b$ and the key $x = H(\rho)$ is \emph{evicted}.
+where the key $x = h(b, \mathbf{p}, i)$ is \emph{evicted}, $h$ is the selection
+function of the heuristic $H$.
 \end{definition}
 
-\begin{definition}[History, Heuristic]
+% For a content $b$ with values in $\mathbb{N}$, let $b[k] = b(k)$ if
+% $k \in \mi{dom}(b)$ and $b[k] = 0$ otherwise.
+
+\begin{definition}[Heuristic]
 \label{def:heuristic}
 Let $K$ be a set of keys and $V$ a set of values.
-A record $(e, k, v) \in \{\mi{ins}, \mi{evict}\} \times K \times V$
-states that key $k$ with value $v$ was inserted or evicted.
-The history of a buffer is a sequence $\rho = \la r_1, \dots, r_m \ra$, where
-$r_p$ is the sequence of records that the stream item at position $p$ caused in
-this buffer, and $m = |\rho|$ is the current position.
-For $k \in K$, $\rho_k$ is the sequence of positions at which $k$ was inserted
-since its last eviction, if any, and
-$\mi{keys}(\rho) = \{k \in K \mid \rho_k \neq \la \ra\}$ is the set of keys
-currently in the buffer.
-
-A heuristic is a function $H$ over histories that selects a key
-$H(\rho) \in \mi{keys}(\rho)$ for every history $\rho$ with
-$\mi{keys}(\rho) \neq \emptyset$.
+A record $(e, k, v)$ with $e \in \{\mi{ins}, \mi{evict}, \mi{del}\}$,
+$k \in K$, and $v \in V$ states that key $k$ with value $v$ was inserted,
+evicted, or deleted.
+A heuristic is a tuple $H = (P_1, \dots, P_m, h, u)$ with $m \ge 0$ where
+\begin{itemize}
+  \item $P_1, \dots, P_m$ are private buffers, each with its own heuristic,
+  \item $h(b, \mathbf{p}, i) \in \mi{dom}(b)$ is the key that $H$ selects for
+        eviction from a nonempty content $b \in K \pfun V$, given the contents
+        $\mathbf{p} = (p_1, \dots, p_m)$ of the private buffers and the
+        position $i$ of the current stream item, and
+  \item $u(\mathbf{p}, r, i)$ are the contents of the private buffers after
+        the buffer using $H$ caused the record $r$ at position $i$.
+        They result from $\mathbf{p}$ by finitely many applications of
+        $\mi{ins}$ and $\mi{del}$.
+\end{itemize}
+Initially, all private buffers are empty.
+Every chain $H, H', H'', \dots$, in which each heuristic belongs to a private
+buffer of the previous one, is finite.
 \end{definition}
 
-Any function over histories that selects a buffered key is a heuristic.
-A new heuristic is thus obtained by stating how it selects a key from $\rho$,
-without changing the buffers or the algorithm.
-For a key $k$, $\mi{first}(\rho_k)$ is the position at which it entered the
-buffer, $\mi{last}(\rho_k)$ is the position of its last insertion, and
-$|\rho_k|$ is its number of insertions.
-For instance, a buffer that stores the last activity of each object of
-$S_{\mi{ex}}$ has the following history after $s_3$:
-\[
-\begin{aligned}
-  \rho = \bigl\langle\
-  & \la (\mi{ins}, o_1, \mi{place}), (\mi{ins}, i_1, \mi{place}) \ra,\
-    \la (\mi{ins}, o_2, \mi{place}), (\mi{ins}, i_2, \mi{place}) \ra,\\
-  & \la (\mi{ins}, i_1, \mi{pick}) \ra\ \bigr\rangle.
-\end{aligned}
-\]
-Hence, $\rho_{o_1} = \la 1 \ra$, $\rho_{i_1} = \la 1, 3 \ra$, and
-$\mi{keys}(\rho) = \{o_1, o_2, i_1, i_2\}$.
+For the buffer that stores the last activity of each object of $S_{\mi{ex}}$,
+the private buffer of LRU after $s_3$ is
+$p = \{(o_1, 1), (o_2, 2), (i_1, 3), (i_2, 2)\}$, so LRU selects $o_1$.
 Table~\ref{tab:heuristics} defines the cache replacement strategies of Liss
-et al.~\cite{Liss2025} as such functions.
-For example, LRU selects $o_1$ for $\rho$, since it has the smallest last
-insertion.
+et al.~\cite{Liss2025} in the same way.
 
 \begin{table}[t]
 \centering
-\caption{Cache replacement strategies of~\cite{Liss2025} as functions over the
-history $\rho$.
+\caption{Cache replacement strategies of~\cite{Liss2025} as heuristics.
+Each heuristic except random replacement has one private buffer $p$ with the
+capacity of the buffer it serves.
+On insertion, $u$ sets the stated statistics of the key, and on eviction or
+deletion, $u$ deletes the key.
 Positions replace timestamps, and ties are broken by a fixed order on the keys.
-$\mi{norm}$ is the min-max normalization over $\mi{keys}(\rho)$.}
+$\mi{norm}$ is the min-max normalization over $\mi{dom}(b)$.}
 \label{tab:heuristics}
-\begin{tabular}{@{}ll@{}}
+\begin{tabular}{@{}lll@{}}
 \toprule
-Heuristic & $H(\rho)$ \\
+Heuristic & $p(k)$ & $h(b, (p), i)$ \\
 \midrule
-FIFO & $\arg\min_{k \in \mi{keys}(\rho)} \mi{first}(\rho_k)$ \\
-LRU & $\arg\min_{k \in \mi{keys}(\rho)} \mi{last}(\rho_k)$ \\
-LFU & $\arg\min_{k \in \mi{keys}(\rho)} |\rho_k|$ \\
-LFU-DA & $\arg\min_{k \in \mi{keys}(\rho)}
-  \mi{norm}(\mi{first}(\rho_k)) + \mi{norm}(|\rho_k|)$ \\
-Random & seeded random key of $\mi{keys}(\rho)$ \\
+FIFO & position of the first insertion &
+  $\arg\min_{k \in \mi{dom}(b)} p(k)$ \\
+LRU & position of the last insertion &
+  $\arg\min_{k \in \mi{dom}(b)} p(k)$ \\
+LFU & number of insertions &
+  $\arg\min_{k \in \mi{dom}(b)} p(k)$ \\
+LFU-DA & both, as a pair $(f_k, n_k)$ &
+  $\arg\min_{k \in \mi{dom}(b)} \mi{norm}(f_k) + \mi{norm}(n_k)$ \\
+Random & -- & seeded random key of $\mi{dom}(b)$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -231,19 +213,28 @@ that exceeds its estimated lifetime the most.
 \begin{definition}[Lifecycle Heuristic]
 \label{def:lifecycle}
 Let $T_{\mi{int}}, T_{\max}, c_{\mi{hist}} \in \mathbb{N}$ with
-$T_{\mi{int}} < T_{\max}$ and $c_{\mi{hist}} \ge 1$, and let $\rho$ be the history of a buffer whose values are pairs
-$(\mi{ot}, a)$ of an object type and a last activity.
-For $o \in \mi{keys}(\rho)$, let $\mi{val}_\rho(o)$ be the value of the last
-insertion of $o$.
-The lifecycle heuristic is
+$T_{\mi{int}} < T_{\max}$ and $c_{\mi{hist}} \ge 1$, and let $c$ be the
+capacity of a buffer whose values are pairs $(\mi{ot}, a)$ of an object type
+and a last activity.
+The lifecycle heuristic is $H_{\mi{LC}} = (\la P_{\mi{last}}, P_{\mi{hist}} \ra,
+h, u)$ with the private buffers $P_{\mi{last}} = (K, \mathbb{N}, c, H_{\mi{RR}})$
+for the position of the last insertion of each object and
+$P_{\mi{hist}} = (\Utype \times \Uact, \mathbb{N}, c_{\mi{hist}}, H_{\mi{LFU}})$
+for a histogram of the values of evicted objects.
+On insertion, $u$ sets the position in $p_{\mi{last}}$, and on deletion, it
+deletes the object from $p_{\mi{last}}$.
+On eviction of $(o, (\mi{ot}, a))$, it also inserts $(\mi{ot}, a)$ into
+$p_{\mi{hist}}$ with the count $p_{\mi{hist}}[(\mi{ot}, a)] + 1$.
+The selection function is
 \[
-  H_{\mi{LC}}(\rho) = \arg\max_{o \in \mi{keys}(\rho)}
-    \frac{|\rho| - \mi{last}(\rho_o)}{\mi{life}_\rho(\mi{val}_\rho(o))},
+  h(b, (p_{\mi{last}}, p_{\mi{hist}}), i) = \arg\max_{o \in \mi{dom}(b)}
+    \frac{i - p_{\mi{last}}(o)}{\mi{life}(b(o))},
 \]
-where $\mi{life}_\rho(\mi{ot}, a) \in [T_{\mi{int}} + 1, T_{\max}]$ is the
-expected lifetime of~\cite{Muehlmeyer2026}, estimated from a histogram of the
-evictions in $\rho$ with capacity $c_{\mi{hist}}$
-(Definition~\ref{def:life} in Appendix~\ref{app:framework}).
+where $\mi{life}(\mi{ot}, a) \in [T_{\mi{int}} + 1, T_{\max}]$ is the delay
+after which~\cite{Muehlmeyer2026} evict an object of type $\mi{ot}$ with last
+activity $a$, given $n = \sum_{a' \in \Uact} p_{\mi{hist}}[(\mi{ot}, a')]$
+completed lifecycles of type $\mi{ot}$, of which $n_a = p_{\mi{hist}}[(\mi{ot},
+a)]$ end with $a$.
 \end{definition}
 
 The expected lifetime is short if $a$ often ends lifecycles of type
@@ -268,73 +259,140 @@ $\mathbf{b} = (b_1, \dots, b_n)$:
   \item $\mi{upd}(\mathbf{b}, s)$ yields the contents after processing item
         $s \in \Uitem$.
         They result from $\mathbf{b}$ by finitely many applications of
-        $\mi{ins}$.
+        $\mi{ins}$ and $\mi{del}$.
   \item $\mi{emit}(\mathbf{b}) \in \Umod$ yields the current model.
 \end{itemize}
 \end{definition}
 
-\begin{definition}[Run]
-\label{def:run}
-Let $S = \la s_1, s_2, \dots \ra$ be an object-centric event stream and let
-$A = (B_1, \dots, B_n, \mi{upd}, \mi{emit})$ be a streaming algorithm.
-The run of $A$ on $S$ is the sequence $\la \mathbf{b}_0, \mathbf{b}_1, \dots \ra$
-with $\mathbf{b}_0 = (\emptyset, \dots, \emptyset)$ and
-$\mathbf{b}_i = \mi{upd}(\mathbf{b}_{i-1}, s_i)$ for $i \ge 1$.
-The model after $s_i$ is $\mi{emit}(\mathbf{b}_i)$.
-The history of each buffer starts empty.
-Before $s_i$ is processed, an empty sequence is appended to it, and every
-insertion and eviction appends its record to that sequence.
-The unbounded run of $A$ on $S$ processes $S$ in the same way without
-capacities, so it never evicts.
-\end{definition}
+The capacities cap the memory of an algorithm.
+Since $\mi{ins}$ and $\mi{del}$ never exceed a capacity, neither in the
+buffers of an algorithm nor in the private buffers of its heuristics, an
+algorithm stores at most the sum of all these capacities at any time,
+regardless of the length of the stream.
+FIFO, LRU, LFU, and LFU-DA add one private buffer with the capacity $c$ of the
+buffer they serve.
+The lifecycle heuristic adds a private buffer with capacity $c$ and the
+histogram with capacity $c_{\mi{hist}}$, whose LFU adds another
+$c_{\mi{hist}}$.
 
-The capacities cap the memory of a run.
-Since $\mi{ins}$ never exceeds a capacity, an algorithm with
-buffer capacities $c_1, \dots, c_n$ stores at most $\sum_{j=1}^{n} c_j$ entries at any time, regardless of the length of the
-stream.
-The history is only a means of definition and is not stored.
-FIFO, LRU, LFU, and LFU-DA keep at most two numbers per buffered key, and the
-lifecycle heuristic keeps one number per buffered key and at most
-$c_{\mi{hist}}$ histogram entries.
+Since $\mi{ins}$ returns the evicted entry, $\mi{upd}$ can react to evictions.
+Dependencies between buffers are thus part of an algorithm.
+For instance, the buffer synchronization of Liss et al.~\cite{Liss2025}, which
+removes the entries of objects or object types that are not present in all
+buffers, deletes these entries in $\mi{upd}$ after an eviction.
 
-Since $\mi{upd}$ only inserts keys, a key leaves a buffer only through an
-eviction.
-Hence, the optional buffer synchronization of Liss et al.~\cite{Liss2025},
-which removes the entries of objects or object types that are not present in
-all buffers, cannot be represented in the framework.
-
-\begin{example}[Bounded Run]
-\label{ex:run}
-Consider the directly-follows algorithm $A_{\mi{df}}$
-(Definition~\ref{def:dfg} in Appendix~\ref{app:framework}).
-Its buffer $B_{\mi{obj}}$ stores the type and last activity of each object,
-and $B_{\mi{arc}}$, $B_{\mi{start}}$, and $B_{\mi{end}}$ count arcs, start
-activities, and the objects ending with an activity.
+\begin{example}[Streaming Directly-Follows Algorithm]
+\label{ex:dfg}
+The algorithm $A_{\mi{df}}$ is the directly-follows part
+of~\cite{Muehlmeyer2026}.
+It has four buffers: $B_{\mi{obj}}$ maps each object to its type and last
+activity, $B_{\mi{arc}}$ counts arcs, $B_{\mi{start}}$ counts start activities,
+and $B_{\mi{end}}$ counts the objects ending with an activity.
 An object in $B_{\mi{obj}}$ contributes an arc from its last to the current
 activity, and any other object is treated as new and contributes a start
 activity.
-We run $A_{\mi{df}}$ on $S_{\mi{ex}}$ with capacity~$4$ and LRU for
-$B_{\mi{obj}}$, and capacity~$10$ and LRU for the other buffers, which never
-become full.
+Algorithm~\ref{alg:dfg} defines $\mi{upd}$, and
+$\mi{emit}(\mathbf{b}) = (\mi{dom}(b_{\mi{arc}}), \mi{dom}(b_{\mi{start}}),
+\mi{dom}(b_{\mi{end}}))$.
+Since $B_{\mi{end}}$ is updated with every event, evicting an object requires
+no further handling, and the evicted entries returned by $\mi{ins}$ are not
+needed.
+\end{example}
+
+\begin{algorithm}[t]
+\caption{The function $\mi{upd}$ of $A_{\mi{df}}$.
+Buffered objects are processed first, so that their entries are the most
+recent ones when new objects are inserted.
+The symbol $\_$ marks components that are not needed.}
+\label{alg:dfg}
+\begin{algorithmic}[1]
+\Function{upd}{$(b_{\mi{obj}}, b_{\mi{arc}}, b_{\mi{start}}, b_{\mi{end}}), s$}
+  \If{$s$ is an event item $((a, \_, \_), \_)$}
+    \State $T_{\mi{old}} \gets \{(o, \mi{ot}) \in \mi{tobj}(s) \mid
+           o \in \mi{dom}(b_{\mi{obj}})\}$
+    \State $T_{\mi{new}} \gets \mi{tobj}(s) \setminus T_{\mi{old}}$
+    \For{$(o, \mi{ot}) \in T_{\mi{old}}$}
+      \State $(\_, a') \gets b_{\mi{obj}}(o)$
+      \State $(b_{\mi{arc}}, \_) \gets \mi{ins}(b_{\mi{arc}}, (a', a, \mi{ot}),
+             b_{\mi{arc}}[(a', a, \mi{ot})] + 1)$
+      \If{$b_{\mi{end}}[(\mi{ot}, a')] \le 1$}
+        \State $b_{\mi{end}} \gets \mi{del}(b_{\mi{end}}, (\mi{ot}, a'))$
+      \Else
+        \State $(b_{\mi{end}}, \_) \gets \mi{ins}(b_{\mi{end}}, (\mi{ot}, a'),
+               b_{\mi{end}}[(\mi{ot}, a')] - 1)$
+      \EndIf
+      \State $(b_{\mi{end}}, \_) \gets \mi{ins}(b_{\mi{end}}, (\mi{ot}, a),
+             b_{\mi{end}}[(\mi{ot}, a)] + 1)$
+      \State $(b_{\mi{obj}}, \_) \gets \mi{ins}(b_{\mi{obj}}, o, (\mi{ot}, a))$
+    \EndFor
+    \For{$(o, \mi{ot}) \in T_{\mi{new}}$}
+      \State $(b_{\mi{start}}, \_) \gets \mi{ins}(b_{\mi{start}}, (\mi{ot}, a),
+             b_{\mi{start}}[(\mi{ot}, a)] + 1)$
+      \State $(b_{\mi{end}}, \_) \gets \mi{ins}(b_{\mi{end}}, (\mi{ot}, a),
+             b_{\mi{end}}[(\mi{ot}, a)] + 1)$
+      \State $(b_{\mi{obj}}, \_) \gets \mi{ins}(b_{\mi{obj}}, o, (\mi{ot}, a))$
+    \EndFor
+  \EndIf
+  \State \Return $(b_{\mi{obj}}, b_{\mi{arc}}, b_{\mi{start}}, b_{\mi{end}})$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\begin{example}[Bounded Run]
+\label{ex:run}
+We run $A_{\mi{df}}$ on $S_{\mi{ex}}$.
+$B_{\mi{obj}}$ has capacity~$4$ and uses LRU.
+The other buffers have capacity~$10$ and never become full.
 Ties are broken by the order $o_1, o_2, o_3, i_1, i_2, i_3$.
-After $s_6$, $B_{\mi{obj}}$ holds $o_1, o_2, i_1, i_2$, last inserted at the
-positions $5, 2, 5, 6$.
-At $s_7$, inserting $o_3$ evicts $o_2$, and inserting $i_3$ evicts $o_1$.
-At $s_8$, $o_2$ is treated as a new object, and inserting it evicts $i_1$.
-Compared to the offline model, the result contains the false start activity
-$\mi{pay}$ for orders.
-Two further errors are masked: $o_1$ also contributes the arc of $o_2$ from
-$\mi{place}$ to $\mi{pay}$, and the false end activity $\mi{place}$ of $o_2$
-is also the current activity of $o_3$.
+Up to $s_6$, only four objects occur, so nothing is evicted.
+The following table shows $B_{\mi{obj}}$ from $s_6$ on, with the position of
+the last insertion of each object, as stored by LRU.
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Item & Objects in $B_{\mi{obj}}$ after the item & Evicted \\
+\midrule
+$s_6 = (\mi{pick}, \ocs{\phantom{o_1}}{i_2})$ &
+  $o_1\!: 5,\ o_2\!: 2,\ i_1\!: 5,\ i_2\!: 6$ & -- \\
+$s_7 = (\mi{place}, \ocs{o_3}{i_3})$ &
+  $o_3\!: 7,\ i_1\!: 5,\ i_2\!: 6,\ i_3\!: 7$ & $o_2$, $o_1$ \\
+$s_8 = (\mi{pay}, \ocs{o_2}{\phantom{i_2}})$ &
+  $o_2\!: 8,\ o_3\!: 7,\ i_2\!: 6,\ i_3\!: 7$ & $i_1$ \\
+$s_9 = (\mi{ship}, \ocs{o_2}{i_2})$ &
+  $o_2\!: 9,\ o_3\!: 7,\ i_2\!: 9,\ i_3\!: 7$ & -- \\
+\bottomrule
+\end{tabular}
+\end{center}
+At $s_7$, both objects are new.
+Inserting $o_3$ evicts $o_2$, whose last insertion at position~$2$ is the
+oldest.
+Inserting $i_3$ then evicts $o_1$, which ties with $i_1$ at position~$5$ and
+comes first in the order.
+At $s_8$, $o_2$ is no longer buffered.
+Hence, $A_{\mi{df}}$ treats it as a new object, counts $\mi{pay}$ as a start
+activity of orders, and evicts $i_1$ to make room.
+
+The resulting model differs from the offline model only in the false start
+activity $\mi{pay}$ of orders.
+Two further errors are masked.
+The arc from $\mi{place}$ to $\mi{pay}$ of $o_2$ is missing, but $o_1$
+contributes the same arc.
+The count of $o_2$ for the end activity $\mi{place}$ is never removed, but
+$o_3$ currently ends with $\mi{place}$ as well.
 
 The lifecycle heuristic with $T_{\mi{int}} = 200$, $T_{\max} = 2000$, and
-$c_{\mi{hist}} = 10$ also evicts $o_2$ first.
-This eviction counts $\mi{place}$ as an end activity of orders, which lowers
+$c_{\mi{hist}} = 10$ behaves differently.
+At $s_7$, its histogram is still empty, so all objects have the same expected
+lifetime $1976$, and it evicts $o_2$ like LRU.
+This eviction records $\mi{place}$ as an end activity of orders, which lowers
 the confidence that $\mi{ship}$ ends an order.
-Hence, $o_1$ gets a longer expected lifetime than $i_1$, and $i_1$ is evicted
-at $s_7$ and $o_1$ at $s_8$.
-The model is the same, but the premature eviction of $o_2$ has misled the
-heuristic.
+The expected lifetime of $o_1$ therefore rises to $1991$, while $i_1$ keeps
+$1976$.
+Both were last inserted at position~$5$, so $i_1$ has the larger ratio and is
+evicted instead of $o_1$.
+At $s_8$, the heuristic evicts $o_1$.
+The model is the same as with LRU, but the eviction of $o_2$, which was a
+mistake, has misled the heuristic.
 \end{example}
 
 \subsection{Premature Evictions}
@@ -342,46 +400,14 @@ heuristic.
 
 \begin{definition}[Premature Eviction]
 \label{def:premature}
-Let $B$ be a buffer of a streaming algorithm $A$ and consider a run of $A$ on
-a stream $S$.
+Let $B$ be a buffer of a streaming algorithm $A$ that processes an
+object-centric event stream $S$.
 An eviction of a key $k$ from $B$ is premature if and only if $k$ is inserted
 into $B$ again after this eviction.
 \end{definition}
 
 In Example~\ref{ex:run}, the eviction of $o_2$ is premature, while the
 evictions of $o_1$ and $i_1$ are not.
-
-\begin{proposition}[Correctness of Bounded Runs]
-\label{prop:correctness}
-Let $A$ be a streaming algorithm, let $S$ be an object-centric event stream,
-and let $\la \mathbf{b}_0, \mathbf{b}_1, \dots \ra$ and
-$\la \mathbf{b}_0^\infty, \mathbf{b}_1^\infty, \dots \ra$ be the run and the
-unbounded run of $A$ on $S$.
-Let $i \ge 0$ and assume that
-\begin{enumerate}
-  \item[(i)] $\mi{upd}$ reads only keys that it subsequently inserts, and
-  \item[(ii)] $\mi{emit}$ reads only buffers that do not evict while
-        processing $s_1, \dots, s_i$.
-\end{enumerate}
-If no key evicted while processing $s_1, \dots, s_i$ is inserted again while
-processing these items, then
-$\mi{emit}(\mathbf{b}_i) = \mi{emit}(\mathbf{b}_i^\infty)$.
-\end{proposition}
-
-Condition~(i) ensures that every use of an evicted key is a premature
-eviction.
-Condition~(ii) excludes buffers that hold the model itself, since evicting from
-them loses information even if the eviction is not premature.
-Appendix~\ref{app:framework} contains the proof.
-$A_{\mi{df}}$ satisfies~(i), and it satisfies~(ii) if $B_{\mi{arc}}$,
-$B_{\mi{start}}$, and $B_{\mi{end}}$ do not evict.
-Its unbounded run yields the offline model, so it then yields exactly the
-offline model if no key is evicted prematurely
-(Proposition~\ref{prop:dfg} in Appendix~\ref{app:framework}).
-The capacity these three buffers need depends on the numbers of activities and
-object types, but not on the number of objects.
-Liss et al.~\cite{Liss2025} instead store the arcs as rows, one per object and
-event, so their arc buffer fills quickly and loses arcs.
 
 The important factors of algorithms in this framework are thus the choice of
 capacity and especially the eviction heuristic, as model errors result from

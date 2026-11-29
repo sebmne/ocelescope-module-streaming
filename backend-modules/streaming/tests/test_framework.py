@@ -1,7 +1,7 @@
 """Buffers, heuristics and runs against the definitions of the paper.
 
-Each heuristic is compared with a reference that evaluates its formula on the full, explicitly
-stored history rho.
+Each heuristic is compared with a reference that evaluates its formula on all records of the
+buffer, stored explicitly, and breaks ties by the natural order of the keys.
 """
 
 import random
@@ -10,7 +10,7 @@ from typing import Any, NamedTuple
 
 import pytest
 from pydantic import ValidationError
-from support import running_example
+from support import EXAMPLE_KEY_ORDER, running_example
 
 import ocelescope_module_streaming.heuristics  # noqa: F401  (registers the heuristics)
 from ocelescope_module_streaming.framework import (
@@ -26,6 +26,7 @@ from ocelescope_module_streaming.framework import (
     Run,
     StreamingAlgorithm,
     make_heuristic,
+    natural_order,
 )
 from ocelescope_module_streaming.heuristics import LifecycleParams, expected_lifetime
 from ocelescope_module_streaming.stream import Event, StreamItem, tobj
@@ -89,8 +90,8 @@ def test_memory_counts_private_buffers() -> None:
 # Heuristics against their definitions
 
 
-class History:
-    """rho, stored explicitly, with the statistics of the paper."""
+class Records:
+    """All records of a buffer, stored explicitly, from which the reference computes p(k)."""
 
     def __init__(self) -> None:
         self.records: list[tuple[str, Any, Any, int]] = []
@@ -98,14 +99,14 @@ class History:
     def listen(self, record: Any) -> None:
         self.records.append((record.kind, record.key, record.value, record.position))
 
-    def rho(self) -> dict[Any, list[tuple[int, int, Any]]]:
-        """rho_k as (position, record index, value) per buffered key."""
+    def insertions(self) -> dict[Any, list[tuple[int, Any]]]:
+        """The insertions (position, value) of each buffered key since it entered."""
         result: dict[Any, list[tuple[int, int, Any]]] = {}
-        for index, (kind, key, value, position) in enumerate(self.records):
-            if kind == "evict":
+        for kind, key, value, position in self.records:
+            if kind in ("evict", "del"):
                 result.pop(key, None)
             else:
-                result.setdefault(key, []).append((position, index, value))
+                result.setdefault(key, []).append((position, value))
         return result
 
 
@@ -114,21 +115,19 @@ def _norm(values: Mapping[Any, float]) -> dict[Any, float]:
     return {k: 0.0 if high == low else (v - low) / (high - low) for k, v in values.items()}
 
 
-def reference(name: str, rho: dict[Any, list[tuple[int, int, Any]]], m: int) -> Any:
-    first = {k: r[0][0] for k, r in rho.items()}
-    last = {k: r[-1][0] for k, r in rho.items()}
-    count = {k: len(r) for k, r in rho.items()}
-    first_record = {k: r[0][1] for k, r in rho.items()}
-    last_record = {k: r[-1][1] for k, r in rho.items()}
+def reference(name: str, insertions: dict[Any, list[tuple[int, Any]]]) -> Any:
+    first = {k: r[0][0] for k, r in insertions.items()}
+    last = {k: r[-1][0] for k, r in insertions.items()}
+    count = {k: len(r) for k, r in insertions.items()}
     if name == "fifo":
-        return min(rho, key=lambda k: (first[k], first_record[k]))
+        return min(insertions, key=lambda k: (first[k], natural_order(k)))
     if name == "lru":
-        return min(rho, key=lambda k: (last[k], last_record[k]))
+        return min(insertions, key=lambda k: (last[k], natural_order(k)))
     if name == "lfu":
-        return min(rho, key=lambda k: (count[k], last_record[k]))
+        return min(insertions, key=lambda k: (count[k], natural_order(k)))
     if name == "lfu_da":
         nf, nc = _norm(first), _norm(count)
-        return min(rho, key=lambda k: (nf[k] + nc[k], last_record[k]))
+        return min(insertions, key=lambda k: (nf[k] + nc[k], natural_order(k)))
     raise ValueError(name)
 
 
@@ -137,8 +136,8 @@ def reference(name: str, rho: dict[Any, list[tuple[int, int, Any]]], m: int) -> 
 def test_cache_heuristics_match_their_definition(name: str, seed: int) -> None:
     clock = Clock()
     buffer = make_buffer(name, 8, clock)
-    history = History()
-    buffer.listeners.append(history.listen)
+    records = Records()
+    buffer.listeners.append(records.listen)
     rng = random.Random(seed)
     for _ in range(300):
         clock.advance()
@@ -146,7 +145,7 @@ def test_cache_heuristics_match_their_definition(name: str, seed: int) -> None:
             key = rng.randrange(25)
             expected = None
             if key not in buffer and buffer.full:
-                expected = reference(name, history.rho(), clock.position)
+                expected = reference(name, records.insertions())
             evicted = buffer.ins(key, None)
             assert (evicted[0] if evicted else None) == expected
 
@@ -169,20 +168,20 @@ def test_lifecycle_matches_its_definition() -> None:
     params = LifecycleParams(t_int=5, t_max=60, c_hist=6)
     clock = Clock()
     buffer = make_buffer("lifecycle", 6, clock, **params.model_dump())
-    history = History()
-    buffer.listeners.append(history.listen)
+    records = Records()
+    buffer.listeners.append(records.listen)
     rng = random.Random(7)
     for _ in range(400):
         clock.advance()
         key = rng.randrange(20)
         value = Seen("ab"[key % 2], rng.choice("xyz"))
         if key not in buffer and buffer.full:
-            rho = history.rho()
+            insertions = records.insertions()
             # The histogram: LFU-bounded counts of the (ot, a) values of the evict records.
             hist = Buffer(
                 "h", params.c_hist, make_heuristic(HeuristicConfig(name="lfu"), params.c_hist, Clock()), Clock()
             )
-            for kind, _, evicted, _ in history.records:
+            for kind, _, evicted, _ in records.records:
                 if kind == "evict":
                     pair = (evicted.object_type, evicted.activity)
                     hist.ins(pair, hist.get(pair, 0) + 1)
@@ -191,9 +190,9 @@ def test_lifecycle_matches_its_definition() -> None:
                 n = sum(c for (ot, _), c in hist.items() if ot == v.object_type)
                 return expected_lifetime(hist.get((v.object_type, v.activity), 0), n, params)
 
-            score = {k: (clock.position - r[-1][0]) / life(r[-1][2]) for k, r in rho.items()}
+            score = {k: (clock.position - r[-1][0]) / life(r[-1][1]) for k, r in insertions.items()}
             best = max(score.values())
-            expected = min((k for k in rho if score[k] == best), key=lambda k: rho[k][-1][1])
+            expected = min((k for k in insertions if score[k] == best), key=natural_order)
             evicted = buffer.ins(key, value)
             assert evicted is not None and evicted[0] == expected
         else:
@@ -227,7 +226,7 @@ class ObjectBuffer(StreamingAlgorithm[dict[str, Seen]]):
     buffer_specs = (BufferSpec("objects", "Objects", "", "object", "(type, activity)", lifecycle_values=True),)
 
     def __init__(self, buffers: Any) -> None:
-        super().__init__(buffers)
+        super().__init__(buffers, key_order=EXAMPLE_KEY_ORDER)
         self.evictions: list[tuple[int, str]] = []
 
     def upd(self, item: StreamItem) -> None:

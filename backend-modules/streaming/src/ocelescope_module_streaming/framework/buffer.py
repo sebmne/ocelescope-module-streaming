@@ -1,18 +1,19 @@
-"""Buffers (paper, Definition "Buffer") and their histories.
+"""Buffers (paper, Definition "Buffer").
 
 A buffer B = (K, V, c, H) holds a partial function b: K -> V with at most c keys. It changes
 through two operations:
 
-- ins(b, k, v): if k is buffered or the buffer is not full, k is set to v; otherwise the heuristic
-  H selects a buffered key x = H(rho) from the history rho of the buffer, x is evicted, and k is
-  set to v. The evicted entry (x, b(x)) is returned to the algorithm.
+- ins(b, k, v): if k is buffered or the buffer is not full, k is set to v; otherwise the selection
+  function of H picks a buffered key x = h(b, p, i), x is evicted, and k is set to v. The evicted
+  entry (x, b(x)) is returned to the algorithm.
 - del(b, k): removes k, if it is buffered. Algorithms use it optionally, e.g. to keep two buffers
   consistent after an eviction (the coupled removal of Liss et al.).
 
-The history rho is not stored. Instead, the buffer reports every record of rho to its heuristic as
-it happens (`Heuristic.on_insert`, `Heuristic.on_evict` and `Heuristic.on_delete`), and the heuristic keeps whatever it
-needs of rho in its own bounded, private buffers. The position m = |rho| is the position of the
-current stream item, given by a `Clock` that the run advances before each item.
+Every insertion, eviction and deletion is a record (e, k, v). The buffer hands each record to the
+update u of its heuristic (`Heuristic.on_insert`, `Heuristic.on_evict` and `Heuristic.on_delete`),
+which changes the heuristic's private buffers p, and then to its listeners (e.g. a monitor).
+Records are not stored. The position i is the position of the current stream item, given by a
+`Clock` that the run advances before each item.
 """
 
 from collections.abc import Callable, Iterator, Mapping
@@ -29,8 +30,7 @@ V = TypeVar("V")
 class Clock:
     """The position of the current stream item, shared by all buffers of a run.
 
-    Before item s_i is processed, the run advances the clock to i, which appends the empty
-    sequence r_i to the history of every buffer.
+    Before item s_i is processed, the run advances the clock to i.
     """
 
     def __init__(self) -> None:
@@ -43,7 +43,8 @@ class Clock:
 
 @dataclass(frozen=True, slots=True)
 class Record:
-    """A record (e, k, v) of a history, with the position of the item that caused it."""
+    """A record (e, k, v) of an insertion, eviction or deletion, with the position of the item
+    that caused it."""
 
     kind: Literal["ins", "evict", "del"]
     key: Any
@@ -123,9 +124,8 @@ class Buffer(Generic[K, V]):
         """
         position = self.clock.position
         evicted: tuple[K, V] | None = None
-        new = key not in self._content
-        if new and self.full:
-            victim = self.heuristic.select(position)
+        if key not in self._content and self.full:
+            victim = self.heuristic.select(self._content, position)
             if victim not in self._content:
                 raise HeuristicError(
                     f"Buffer {self.name}: {self.heuristic.name} selected {victim!r}, which is not buffered"
@@ -134,7 +134,7 @@ class Buffer(Generic[K, V]):
             self.heuristic.on_evict(victim, evicted[1], position)
             self._notify(Record("evict", victim, evicted[1], position))
         self._content[key] = value
-        self.heuristic.on_insert(key, value, position, new)
+        self.heuristic.on_insert(key, value, position)
         self._notify(Record("ins", key, value, position))
         return evicted
 

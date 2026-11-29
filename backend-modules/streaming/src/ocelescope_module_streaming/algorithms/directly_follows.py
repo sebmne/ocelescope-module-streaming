@@ -1,5 +1,5 @@
-"""The streaming directly-follows algorithm A_df of the paper (Appendix, Definition "Streaming
-Directly-Follows Algorithm" and Algorithm "upd of A_df").
+"""The streaming directly-follows algorithm A_df of the paper (Example "Streaming Directly-Follows
+Algorithm" and Algorithm "upd of A_df").
 
 Four buffers:
     obj    object -> (object type, last activity)
@@ -8,9 +8,9 @@ Four buffers:
     end    (ot, a) -> number of objects whose last activity is a
 
 Buffered objects of an event are processed first, so that their entries are the most recent ones
-when new objects are inserted. The model is (dom(arc), dom(start), {k in dom(end) | end(k) > 0}).
-If arc, start and end never evict and no object is evicted prematurely, it equals the offline
-directly-follows model (Proposition "Correctness of A_df").
+when new objects are inserted. A count in B_end that would drop to 0 is deleted instead, so B_end
+holds only end activities and the model is (dom(arc), dom(start), dom(end)). If arc, start and end
+never evict and no object is evicted prematurely, it equals the offline directly-follows model.
 """
 
 from typing import NamedTuple
@@ -30,13 +30,17 @@ class ObjectEntry(NamedTuple):
 
 
 def inc(buffer: Buffer, key: object) -> None:
-    """inc(b, k) = ins(b, k, b[k] + 1)."""
+    """ins(b, k, b[k] + 1), where b[k] = 0 for a key that is not buffered."""
     buffer.ins(key, buffer.get(key, 0) + 1)
 
 
 def dec(buffer: Buffer, key: object) -> None:
-    """dec(b, k) = ins(b, k, max(b[k] - 1, 0))."""
-    buffer.ins(key, max(buffer.get(key, 0) - 1, 0))
+    """del(b, k) if b[k] <= 1, otherwise ins(b, k, b[k] - 1)."""
+    count = buffer.get(key, 0)
+    if count <= 1:
+        buffer.delete(key)
+    else:
+        buffer.ins(key, count - 1)
 
 
 @register_algorithm
@@ -109,5 +113,6 @@ class DirectlyFollows(StreamingAlgorithm[DirectlyFollowsGraph]):
             b_obj.ins(o.id, ObjectEntry(o.type, a))
 
     def emit(self) -> DirectlyFollowsGraph:
-        ends = {key: count for key, count in self.buffers["end"].items() if count > 0}
-        return build_ocdfg(dict(self.buffers["arc"].items()), dict(self.buffers["start"].items()), ends)
+        return build_ocdfg(
+            dict(self.buffers["arc"].items()), dict(self.buffers["start"].items()), dict(self.buffers["end"].items())
+        )

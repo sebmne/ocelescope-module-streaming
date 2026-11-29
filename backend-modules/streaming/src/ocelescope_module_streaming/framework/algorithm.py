@@ -18,7 +18,12 @@ from typing import Any, ClassVar, Generic, TypeVar
 from pydantic import BaseModel, ConfigDict, Field
 
 from ocelescope_module_streaming.framework.buffer import Buffer, Clock
-from ocelescope_module_streaming.framework.heuristic import HeuristicConfig, heuristic_class, make_heuristic
+from ocelescope_module_streaming.framework.heuristic import (
+    HeuristicConfig,
+    KeyOrder,
+    heuristic_class,
+    make_heuristic,
+)
 from ocelescope_module_streaming.stream import StreamItem, StreamOptions
 
 M = TypeVar("M")
@@ -77,6 +82,8 @@ class StreamingAlgorithm(ABC, Generic[M]):
         params: Parameters of the algorithm, validated with `Params`.
         clock: The clock of the run; a new one by default.
         unbounded: Creates every buffer without a capacity, for the unbounded run of the paper.
+        key_order: The fixed order on keys with which all heuristics break ties; the natural
+            order of the keys by default.
 
     Raises:
         InvalidConfig: If a configuration names an unknown buffer, or a heuristic that needs values
@@ -98,8 +105,10 @@ class StreamingAlgorithm(ABC, Generic[M]):
         params: BaseModel | Mapping[str, Any] | None = None,
         clock: Clock | None = None,
         unbounded: bool = False,
+        key_order: KeyOrder | None = None,
     ) -> None:
         self.clock = clock or Clock()
+        self.key_order = key_order
         self.params = params if isinstance(params, BaseModel) else self.Params.model_validate(params or {})
         configs = dict(buffers or {})
         unknown = set(configs) - {spec.name for spec in self.buffer_specs}
@@ -115,7 +124,8 @@ class StreamingAlgorithm(ABC, Generic[M]):
         if cls.needs_lifecycle_values and not spec.lifecycle_values:
             raise InvalidConfig(f"{cls.label} needs object types and activities, which buffer {spec.label} lacks")
         capacity = None if unbounded else config.capacity
-        return Buffer(spec.name, capacity, make_heuristic(config.heuristic, capacity, self.clock), self.clock)
+        heuristic = make_heuristic(config.heuristic, capacity, self.clock, self.key_order)
+        return Buffer(spec.name, capacity, heuristic, self.clock)
 
     def buffer(self, name: str) -> Buffer[Any, Any]:
         return self.buffers[name]
