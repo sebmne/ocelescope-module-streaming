@@ -1,0 +1,162 @@
+from collections.abc import Iterator
+
+import pytest
+from ocelescope import OCEL
+from support import ITEM, LOG_PATH, ORDER, random_stream, running_example
+
+from ocelescope_module_streaming.algorithms import OnlineOCPT
+from ocelescope_module_streaming.framework import BufferConfig, HeuristicConfig, Run, run
+from ocelescope_module_streaming.offline import offline_df2, offline_ocpt
+from ocelescope_module_streaming.stream import O2OUpdate, StreamItem, event
+from ocelescope_module_streaming.stream.ocel import ocel_stream
+
+DOCTOR, PATIENT = "doctor", "patient"
+
+
+def surgery(*events: tuple[str, ...]) -> list[StreamItem]:
+    """Surgeries of the given objects; D.. are doctors, the others are patients."""
+    return [
+        event("surgery", [(o, DOCTOR if o.startswith("D") else PATIENT) for o in objects], position)
+        for position, objects in enumerate(events, start=1)
+    ]
+
+
+def lru(capacity: int) -> BufferConfig:
+    return BufferConfig(capacity=capacity, heuristic=HeuristicConfig(name="lru"))
+
+
+def bounded(obj: int, div: int = 1000) -> OnlineOCPT:
+    """A_ocpt with LRU everywhere, where only B_obj and B_div can become full."""
+    return OnlineOCPT({**{spec.name: lru(1000) for spec in OnlineOCPT.buffer_specs}, "obj": lru(obj), "div": lru(div)})
+
+
+def index(algorithm: OnlineOCPT, activity: str, object_type: str) -> set[tuple[str, ...]]:
+    """The object sets in B_div for an activity and an object type."""
+    return {objects for a, ot, objects in algorithm.buffers["div"].keys() if (a, ot) == (activity, object_type)}
+
+
+def assert_equals_offline(algorithm: OnlineOCPT, prefix: list[StreamItem]) -> None:
+    """Everything but the end activities equals the offline miner's; there are none without evictions."""
+    offline = offline_df2(prefix)
+    assert set(algorithm.buffers["arc"].keys()) == offline.arcs
+    assert set(algorithm.buffers["start"].keys()) == offline.starts
+    assert algorithm.relations() == offline.relations
+    graph = algorithm.graph()
+    assert graph.activities == offline.graph().activities
+    assert graph.edges == offline.graph().edges
+    assert graph.starts == offline.graph().starts
+    assert graph.ends == frozenset() and len(algorithm.buffers["end"]) == 0
+    last_activities = {(entry.object_type, entry.activity) for entry in algorithm.buffers["obj"].values()}
+    assert last_activities == offline.ends
+
+
+# Equality with the offline miner
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_unbounded_run_equals_the_offline_miner_after_every_item(seed: int) -> None:
+    stream = random_stream(seed)
+    current = Run(OnlineOCPT(unbounded=True))
+    for position, item in enumerate(stream, start=1):
+        current.step(item)
+        assert_equals_offline(current.algorithm, stream[:position])  # type: ignore[arg-type]
+
+
+@pytest.fixture(scope="module")
+def log() -> Iterator[list[StreamItem]]:
+    ocel = OCEL.read_duckdb(LOG_PATH, read_only=True)
+    with ocel_stream(ocel, OnlineOCPT.stream) as items:
+        yield list(items)
+    ocel.close()
+
+
+def test_the_unbounded_run_equals_the_offline_miner_on_prefixes_of_the_log(log: list[StreamItem]) -> None:
+    algorithm = OnlineOCPT(unbounded=True)
+    current = Run(algorithm)
+    checked = {len(log) // 10, len(log) // 4, len(log) // 2, len(log)}
+    for position, item in enumerate(log, start=1):
+        current.step(item)
+        if position in checked:
+            assert_equals_offline(algorithm, log[:position])
+
+
+def test_the_tree_is_mined_from_the_graph_without_end_activities(log: list[StreamItem]) -> None:
+    ocpt = run(OnlineOCPT(unbounded=True), log)
+    offline = offline_ocpt(log)
+    leaves, expected = (
+        {leaf.activity: leaf for leaf in tree.root.leaves() if leaf.activity} for tree in (ocpt, offline)
+    )
+    assert leaves == expected  # the same activities with the same annotations
+
+
+def test_items_other_than_events_and_events_without_objects_are_ignored() -> None:
+    ignored = [StreamItem(O2OUpdate("o1", ORDER, "contains", "i1", ITEM), 0), event("idle", [], 0)]
+    algorithm = OnlineOCPT(unbounded=True)
+    run(algorithm, [*ignored, *running_example()])
+    assert_equals_offline(algorithm, running_example())
+
+
+def test_the_empty_stream() -> None:
+    assert run(OnlineOCPT(), []).root.notation() == "τ"
+
+
+# The divergence index
+
+
+def test_the_divergence_index_of_the_surgery_example() -> None:
+    algorithm = bounded(obj=10)
+    current = Run(algorithm)
+    stream = surgery(("D1", "PatA"), ("D2", "PatB"), ("D2", "PatC"))
+    for item in stream[:2]:
+        current.step(item)
+    assert index(algorithm, "surgery", DOCTOR) == {("D1",), ("D2",)}
+    assert algorithm.relations().div == frozenset()
+    current.step(stream[2])
+    assert algorithm.relations().div == {("surgery", DOCTOR)}
+    assert index(algorithm, "surgery", DOCTOR) == set()  # not needed any more
+    assert index(algorithm, "surgery", PATIENT) == {("PatA",), ("PatB",), ("PatC",)}
+
+
+def test_divergence_is_never_revoked() -> None:
+    algorithm = bounded(obj=10)
+    run(algorithm, surgery(("D2", "PatB"), ("D2", "PatC"), ("D1", "PatA"), ("D1", "PatA")))
+    assert algorithm.relations().div == {("surgery", DOCTOR)}
+    assert index(algorithm, "surgery", DOCTOR) == set()
+
+
+def test_object_sets_are_unordered() -> None:
+    algorithm = bounded(obj=10)
+    run(algorithm, surgery(("D2", "D5", "PatB"), ("PatC", "D5", "D2")))
+    assert algorithm.relations().div == {("surgery", DOCTOR)}
+
+
+def test_sets_with_objects_that_are_not_buffered_are_not_indexed() -> None:
+    # The event has three doctors, but only two objects fit into B_obj.
+    algorithm = bounded(obj=2)
+    run(algorithm, surgery(("D1", "D2", "D3")))
+    assert index(algorithm, "surgery", DOCTOR) == set()
+
+
+def test_evictions_from_the_divergence_index_hide_divergence() -> None:
+    stream = surgery(("D2", "PatB"), ("D1", "PatA"), ("D2", "PatC"))
+    full, small = bounded(obj=10), bounded(obj=10, div=2)
+    run(full, stream)
+    run(small, stream)
+    assert full.relations().div == {("surgery", DOCTOR)}
+    assert small.relations().div == frozenset()
+
+
+# Bounded runs
+
+
+@pytest.mark.parametrize("capacity", [1, 2, 5])
+def test_every_capacity_yields_a_tree(capacity: int) -> None:
+    for seed in range(10):
+        algorithm = OnlineOCPT({spec.name: lru(capacity) for spec in OnlineOCPT.buffer_specs})
+        current = Run(algorithm)
+        for item in random_stream(seed):
+            current.step(item)
+            assert all(len(buffer) <= capacity for buffer in algorithm.buffers.values())
+            graph = algorithm.graph()
+            assert {a for edge in graph.edges for a in edge} | graph.starts | graph.ends <= graph.activities
+            current.model()
