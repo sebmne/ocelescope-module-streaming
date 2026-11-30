@@ -354,55 +354,6 @@ The symbol $\_$ marks components that are not needed.}
 \end{algorithmic}
 \end{algorithm}
 
-% TODO (team): decide whether the paper uses A_df or A_df' (issue #5).
-\begin{example}[End Activities on Eviction]
-\label{ex:dfg-prime}
-In $A_{\mi{df}}$, the last activity of every object is an end activity, also of
-objects that are still in progress.
-The algorithm $A'_{\mi{df}}$ has the same buffers, but only counts the last
-activity of an object as an end activity when the object is evicted from
-$B_{\mi{obj}}$.
-Algorithm~\ref{alg:dfg-prime} defines $\mi{upd}$, where
-$\mi{count}(b, k)$ denotes the content that results from
-$\mi{ins}(b, k, b[k] + 1)$, and
-$\mi{emit}$ is the one of $A_{\mi{df}}$.
-Besides the new contents, $\mi{upd}$ yields the set $X$ of the objects it
-evicted, which the buffer synchronization in Section~\ref{sec:framework:ocpt}
-uses.
-In contrast to $A_{\mi{df}}$, the counts in $B_{\mi{end}}$ never decrease.
-As long as $B_{\mi{end}}$ evicts nothing, $A_{\mi{df}}$ counts
-$b_{\mi{end}}[(\mi{ot}, a)] + |\{o \in \mi{dom}(b_{\mi{obj}}) \mid
-b_{\mi{obj}}(o) = (\mi{ot}, a)\}|$ ends with the buffers of $A'_{\mi{df}}$.
-\end{example}
-
-\begin{algorithm}[t]
-\caption{The function $\mi{upd}$ of $A'_{\mi{df}}$, which also yields the
-evicted objects $X$.}
-\label{alg:dfg-prime}
-\begin{algorithmic}[1]
-\Function{upd'}{$(b_{\mi{obj}}, b_{\mi{arc}}, b_{\mi{start}}, b_{\mi{end}}), s$}
-  \State $X \gets \emptyset$
-  \If{$s$ is an event item $((a, \_, \_), \_)$}
-    \For{$(o, \mi{ot}) \in \mi{tobj}(s)$, those with
-         $o \in \mi{dom}(b_{\mi{obj}})$ first}
-      \If{$o \in \mi{dom}(b_{\mi{obj}})$}
-        \State $(\_, a') \gets b_{\mi{obj}}(o)$
-        \State $b_{\mi{arc}} \gets \mi{count}(b_{\mi{arc}}, (a', a, \mi{ot}))$
-      \Else
-        \State $b_{\mi{start}} \gets \mi{count}(b_{\mi{start}}, (\mi{ot}, a))$
-      \EndIf
-      \State $(b_{\mi{obj}}, e) \gets \mi{ins}(b_{\mi{obj}}, o, (\mi{ot}, a))$
-      \If{$e = (x, (\mi{ot}_x, a_x))$}
-        \State $b_{\mi{end}} \gets \mi{count}(b_{\mi{end}}, (\mi{ot}_x, a_x))$
-        \State $X \gets X \cup \{x\}$
-      \EndIf
-    \EndFor
-  \EndIf
-  \State \Return $(b_{\mi{obj}}, b_{\mi{arc}}, b_{\mi{start}}, b_{\mi{end}}), X$
-\EndFunction
-\end{algorithmic}
-\end{algorithm}
-
 \begin{example}[Bounded Run]
 \label{ex:run}
 We run $A_{\mi{df}}$ on $S_{\mi{ex}}$.
@@ -491,6 +442,7 @@ Objects are evicted on a schedule, but any number of them can be tracked at the
 same time.
 Moreover, the divergence index, which stores the observed combinations of objects, only contains hashes, such that its entries cannot be synchronized to evicted objects.
 Figure~\ref{fig:ocpt} depicts the resulting algorithm $A_{\mi{ocpt}}$.
+Its directly-follows part is equal to $A_{\mi{df}}$ from Example~\ref{ex:dfg}.
 It keeps the idea of the original algorithm and differs in the following aspects.
 
 \begin{figure}[t]
@@ -498,13 +450,17 @@ It keeps the idea of the original algorithm and differs in the following aspects
 \begin{tikzpicture}[
     buf/.style={draw, rounded corners, align=center, font=\scriptsize,
                 minimum width=#1, inner sep=2.5pt},
-    grp/.style={draw, gray, rounded corners},
-    ttl/.style={font=\scriptsize\bfseries},
+    priv/.style={draw=gray, rounded corners, align=center, font=\scriptsize,
+                 text=black!70, minimum width=17mm, inner sep=2pt},
     lbl/.style={font=\scriptsize, align=center},
     >=stealth]
   \node[buf=23mm, thick] (obj) at (0,0)
     {$B_{\mi{obj}}$ (\textbf{Lifecycle})\\$o \mapsto (\mi{ot}, a_{\mi{last}})$\\
      \emph{object tracking}};
+  \node[priv] (last) at (0.25,1.2)
+    {$P_{\mi{last}}$\\$o \mapsto$ position};
+  \node[priv] (hist) at (0.25,-1.2)
+    {$P_{\mi{hist}}$ (LFU)\\$(\mi{ot}, a) \mapsto$ count};
   \node[buf=26mm] (arc) at (3.1,1.15)
     {$B_{\mi{arc}}$ (LRU)\\$(a', a, \mi{ot}) \mapsto$ count\\\emph{DF arcs}};
   \node[buf=26mm] (start) at (3.1,0)
@@ -519,24 +475,33 @@ It keeps the idea of the original algorithm and differs in the following aspects
   \node[buf=30mm] (div) at (6.7,-0.85)
     {$B_{\mi{div}}$ (LRU)\\$(a, \mi{ot}, O_{\mi{ot}}) \mapsto \eta(O)$\\
      \emph{divergence index}};
-  \draw[rounded corners] (-1.4,-2.5) rectangle (8.5,2.35);
-  \draw[grp] (-1.3,-1.8) rectangle (4.6,1.8);
-  \draw[grp] (5.0,-1.8) rectangle (8.4,1.8);
-  \node[ttl] at (1.65,2.05) {directly-follows graph};
-  \node[ttl] at (6.7,2.05) {activity-type relations};
+  \draw[rounded corners] (-1.4,-2.5) rectangle (8.5,2.4);
+  \draw (-1.17,1.72) to[out=90, in=180] (-1.05,1.8) -- (1.50,1.8)
+    to[out=0, in=270] (1.62,1.9) to[out=270, in=180] (1.75,1.8)
+    -- (4.30,1.8) to[out=0, in=90] (4.42,1.72);
+  \node[lbl] at (1.62,2.12) {\textbf{directly-follows graph} ($A_{\mi{df}}$)};
+  \draw (5.18,1.72) to[out=90, in=180] (5.30,1.8) -- (6.58,1.8)
+    to[out=0, in=270] (6.70,1.9) to[out=270, in=180] (6.82,1.8)
+    -- (8.10,1.8) to[out=0, in=90] (8.22,1.72);
+  \node[lbl] at (6.70,2.12) {\textbf{activity-type relations}};
   \node[lbl] (item) at (-1.95,0) {item\\$s_i$};
   \node[lbl] (emit) at (9.1,0) {$\mi{emit}$\\[1pt]OCPT};
   \draw[->] (item) -- (-1.4,0);
   \draw[->] (8.5,0) -- (emit);
+  \draw[->, gray] (last.south |- obj.north) -- (last.south);
+  \draw[->, gray, dashed, thick] (hist.north |- obj.south) -- (hist.north);
   \draw[->] (div) -- node[lbl, right, inner sep=1.5pt] {div.} (rel);
-  \draw[->, dashed, thick] (obj.south) ++(0.4,0) |- (end.west)
-    node[lbl, pos=0.5, above right, xshift=-0.5mm] {count\\$a_{\mi{last}}$};
-  \draw[->, dashed, thick] (obj.south) ++(-0.4,0) -- (-0.4,-2.05)
+  \draw[->, dashed, thick] (obj.south) ++(-0.95,0) -- (-0.95,-2.05)
     -- node[lbl, below, inner sep=1.5pt] {buffer synchronization: evicting $o$ deletes all
        entries with $o \in O_{\mi{ot}}$} (6.7,-2.05) -- (div.south);
 \end{tikzpicture}
 \caption{Buffer topology of $A_{\mi{ocpt}}$ with the chosen heuristics.
-Dashed arrows show what $\mi{upd}$ does when $B_{\mi{obj}}$ evicts an object $o$.
+Dashed arrows show what happens when $B_{\mi{obj}}$ evicts an object $o$:
+$\mi{upd}$ synchronizes $B_{\mi{div}}$, and the lifecycle heuristic counts the
+value of $o$ in its histogram.
+The private buffers of the lifecycle heuristic are drawn in gray.
+LRU and LFU also have simple private buffers (Table~\ref{tab:heuristics}), which
+are omitted.
 $O$ are the objects of an event, $O_{\mi{ot}}$ those of type $\mi{ot}$, and
 $\eta$ is a hash function.}
 \label{fig:ocpt}
@@ -565,9 +530,10 @@ $\eta$ is a hash function.}
         event, so the deletion is harmless unless the eviction was premature.
         The lifecycle estimation thereby also manages the index, whose entries
         have no last activity of their own.
-  \item[End activities.] The original algorithm derives end activities from the
+  \item[End activities.] The implementation provided alongside~\cite{Muehlmeyer2026} derives end activities from the
         tracked objects and loses them with an eviction.
-        We count the last activity of an object when it is evicted, as this marks the estimated end of an object's lifecycle.
+        We count the last activities of both tracked and evicted objects in
+        $B_{\mi{end}}$.
 \end{description}
 
 The transfer makes every part of the state subject to a strict memory bound and to
@@ -576,12 +542,12 @@ OCPT discovery on equal terms.
 As arcs, start, and end activities are counted, rare start and end activities,
 e.g., those caused by premature evictions, can additionally be filtered.
 
-In return, the exactness of the unbounded baseline of~\cite{Muehlmeyer2026} is
-lost.
+Without this filter, $A_{\mi{ocpt}}$ still yields the same model as the offline
+discovery on the items processed so far if $B_{\mi{obj}}$ has no premature evictions
+and the other buffers evict nothing.
+
 A premature eviction adds false start and end activities, and through the
 synchronization, it can also hide divergence.
-Objects that are never evicted, such as long-living resources, do not contribute
-an end activity.
 Finally, the entries of $B_{\mi{div}}$ are no longer of constant size.
 An entry is only inserted if all objects in its key are in $B_{\mi{obj}}$, which limits its size to the capacity of $B_{\mi{obj}}$.
 In practice, we expect the keys to be much smaller, since an event typically
