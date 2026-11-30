@@ -131,5 +131,10 @@ def test_ocpts_are_serialized_and_drawn() -> None:
     ocpt = OCPT(root=OCPTNode(kind="sequence", children=[leaf, OCPTNode(kind="tau")]))
     assert OCPT.model_validate(ocpt.model_dump()) == ocpt
     drawn = ocpt.visualize()
-    assert [node.label for node in drawn.nodes] == ["→", "a\nitem (div)\norder", "τ"]
-    assert len(drawn.edges) == 2
+    labels = {node.id: node.label for node in drawn.nodes}
+    assert [(labels[e.source], labels[e.target], e.style.dashed) for e in drawn.edges] == [
+        ("a", "item (div)", True),
+        ("item (div)", "order", True),
+        ("→", "a", False),
+        ("→", "τ", False),
+    ]
