@@ -25,11 +25,9 @@ other buffer. The object-centric priority policies are not implemented.
 from collections import Counter
 from typing import Any, NamedTuple
 
-from ocelescope import DirectlyFollowsGraph
-
 from ocelescope_module_streaming.algorithms.coupling import CouplingParams
 from ocelescope_module_streaming.framework import BufferSpec, CoupledRemoval, StreamingAlgorithm, register_algorithm
-from ocelescope_module_streaming.models import Arc, Endpoint, build_ocdfg
+from ocelescope_module_streaming.models import DFG, Arc, Endpoint, build_ocdfg
 from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, Timestamp, seconds_between, tobj
 
 
@@ -53,7 +51,7 @@ class ArcRow(NamedTuple):
 
 
 @register_algorithm
-class LissOCDFG(StreamingAlgorithm[DirectlyFollowsGraph]):
+class LissOCDFG(StreamingAlgorithm[DFG]):
     key = "liss_ocdfg"
     label = "OC-DFG (Liss et al.)"
     description = (
@@ -127,7 +125,7 @@ class LissOCDFG(StreamingAlgorithm[DirectlyFollowsGraph]):
                 self.coupling.evicted(name, evicted)
             self.coupling.sync()
 
-    def emit(self) -> DirectlyFollowsGraph:
+    def emit(self) -> DFG:
         arcs: Counter[Arc] = Counter()
         starts: Counter[Endpoint] = Counter()
         targets: Counter[Endpoint] = Counter()

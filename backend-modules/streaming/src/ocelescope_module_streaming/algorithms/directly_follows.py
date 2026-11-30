@@ -15,10 +15,8 @@ never evict and no object is evicted prematurely, it equals the offline directly
 
 from typing import NamedTuple
 
-from ocelescope import DirectlyFollowsGraph
-
 from ocelescope_module_streaming.framework import Buffer, BufferSpec, StreamingAlgorithm, register_algorithm
-from ocelescope_module_streaming.models import build_ocdfg
+from ocelescope_module_streaming.models import DFG, build_ocdfg
 from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, tobj
 
 
@@ -44,7 +42,7 @@ def dec(buffer: Buffer, key: object) -> None:
 
 
 @register_algorithm
-class DirectlyFollows(StreamingAlgorithm[DirectlyFollowsGraph]):
+class DirectlyFollows(StreamingAlgorithm[DFG]):
     key = "df"
     label = "Directly-follows (A_df)"
     description = (
@@ -112,7 +110,7 @@ class DirectlyFollows(StreamingAlgorithm[DirectlyFollowsGraph]):
             inc(b_end, (o.type, a))
             b_obj.ins(o.id, ObjectEntry(o.type, a))
 
-    def emit(self) -> DirectlyFollowsGraph:
+    def emit(self) -> DFG:
         return build_ocdfg(
             dict(self.buffers["arc"].items()), dict(self.buffers["start"].items()), dict(self.buffers["end"].items())
         )

@@ -101,7 +101,7 @@ class Records:
 
     def insertions(self) -> dict[Any, list[tuple[int, Any]]]:
         """The insertions (position, value) of each buffered key since it entered."""
-        result: dict[Any, list[tuple[int, int, Any]]] = {}
+        result: dict[Any, list[tuple[int, Any]]] = {}
         for kind, key, value, position in self.records:
             if kind in ("evict", "del"):
                 result.pop(key, None)
