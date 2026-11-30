@@ -1,11 +1,15 @@
 import { Badge, Box, Group, NumberInput, Paper, Select, Stack, Text, Tooltip } from "@mantine/core";
 import type { AlgorithmInfo, BufferConfig, BufferInfo, Catalog } from "../api/streaming";
 import { bufferMemory, findHeuristic, formatCount, heuristicParams } from "../lib/config";
+import { CouplingArrows, GUTTER, isEnabled } from "./CouplingArrows";
 import { ParamsFields } from "./ParamsFields";
+
+const CARD_WIDTH = 420;
 
 type TopologyEditorProps = {
   catalog: Catalog;
   algorithm: AlgorithmInfo;
+  params: Record<string, unknown>;
   buffers: Record<string, BufferConfig>;
   onChange: (name: string, config: BufferConfig) => void;
   disabled?: boolean;
@@ -15,29 +19,36 @@ type TopologyEditorProps = {
  * The buffer topology of an algorithm, drawn like the framework figure of the paper: an item
  * enters `upd`, which inserts into the buffers; `emit` reads the buffers that hold the model.
  * Each buffer shows its capacity, its heuristic and the heuristic's private buffers, and all of
- * them can be edited here.
+ * them can be edited here. Dashed arrows are the couplings that the parameters enable: what `upd`
+ * does with another buffer when a buffer evicts an entry.
  */
-export function TopologyEditor({ catalog, algorithm, buffers, onChange, disabled }: TopologyEditorProps) {
+export function TopologyEditor({ catalog, algorithm, params, buffers, onChange, disabled }: TopologyEditorProps) {
+  const couplings = algorithm.couplings.filter((coupling) => isEnabled(coupling, params));
+  const cards = (
+    <Group gap={couplings.length ? GUTTER : "sm"} justify="center" align="stretch">
+      {algorithm.buffers.map((info) => (
+        <BufferCard
+          key={info.name}
+          catalog={catalog}
+          info={info}
+          config={buffers[info.name] ?? { capacity: info.default_capacity, heuristic: { name: "fifo", params: {} } }}
+          onChange={(config) => onChange(info.name, config)}
+          disabled={disabled}
+        />
+      ))}
+    </Group>
+  );
   return (
-    <Stack align="center" gap={0} p="md">
+    <Stack align="center" gap={0} p="md" miw={couplings.length ? CARD_WIDTH + 3 * GUTTER : undefined}>
       <Group gap={0} wrap="nowrap">
         <Node label="item sᵢ" round />
         <Arrow />
         <Node label="upd" detail={algorithm.label} />
       </Group>
       <Arrow label="ins" both vertical />
-      <Group gap="sm" justify="center" align="stretch">
-        {algorithm.buffers.map((info) => (
-          <BufferCard
-            key={info.name}
-            catalog={catalog}
-            info={info}
-            config={buffers[info.name] ?? { capacity: info.default_capacity, heuristic: { name: "fifo", params: {} } }}
-            onChange={(config) => onChange(info.name, config)}
-            disabled={disabled}
-          />
-        ))}
-      </Group>
+      <Box w="100%" px={GUTTER} pb={couplings.length ? GUTTER : 0}>
+        <CouplingArrows couplings={couplings}>{cards}</CouplingArrows>
+      </Box>
       <Arrow label="read" vertical />
       <Group gap={0} wrap="nowrap">
         <Node label="emit" detail="reads the highlighted buffers" />
@@ -120,9 +131,10 @@ function BufferCard({ catalog, info, config, onChange, disabled }: BufferCardPro
 
   return (
     <Paper
+      data-buffer={info.name}
       withBorder
       p="sm"
-      w={420}
+      w={CARD_WIDTH}
       radius="md"
       style={info.holds_model ? { borderColor: "var(--mantine-color-blue-5)", borderWidth: 2 } : undefined}
     >

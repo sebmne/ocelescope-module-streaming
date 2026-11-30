@@ -89,7 +89,10 @@ export function ReplayView({ catalog, replayId }: { catalog: Catalog; replayId: 
             <Badge variant="default" pos="absolute" top={8} left={8} style={{ zIndex: 2 }}>
               {model.data.model_label} after item {formatCount(model.data.position)}
             </Badge>
-            <Visualization visualization={model.data.visualization as VisualizationsType} />
+            <Visualization
+              key={nodeCount(model.data.visualization)}
+              visualization={model.data.visualization as VisualizationsType}
+            />
           </>
         ) : (
           <Center h="100%">
@@ -99,6 +102,14 @@ export function ReplayView({ catalog, replayId }: { catalog: Catalog; replayId: 
       </Box>
     </Stack>
   );
+}
+
+/**
+ * The number of nodes of a drawn model. The viewer fits its view only when it is mounted, so it is
+ * mounted again when the model grows or shrinks; otherwise the user's pan and zoom are kept.
+ */
+function nodeCount(visualization: Record<string, unknown>): number {
+  return Array.isArray(visualization.nodes) ? visualization.nodes.length : 0;
 }
 
 function isActive(replay: ReplayStatus | undefined) {

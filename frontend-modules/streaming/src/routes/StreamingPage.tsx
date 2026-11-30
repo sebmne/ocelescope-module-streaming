@@ -187,6 +187,7 @@ function StreamingWorkspace({ catalog }: { catalog: Catalog }) {
               <TopologyEditor
                 catalog={catalog}
                 algorithm={algorithm}
+                params={draft.params}
                 buffers={draft.buffers}
                 onChange={(name, config) => edit({ buffers: { ...draft.buffers, [name]: config } })}
               />
