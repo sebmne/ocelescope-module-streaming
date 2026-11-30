@@ -169,7 +169,7 @@ def ocel():
     log.close()
 
 
-@pytest.mark.parametrize("key", ["df", "liss_ocdfg", "liss_totem"])
+@pytest.mark.parametrize("key", ["df", "df_prime", "liss_ocdfg", "liss_totem"])
 @pytest.mark.parametrize("heuristic", ["fifo", "lru", "lfu", "lfu_da", "random", "lifecycle"])
 def test_replays_stay_within_their_capacities(ocel: OCEL, key: str, heuristic: str) -> None:
     cls = ALGORITHMS[key]
