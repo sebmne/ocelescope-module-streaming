@@ -485,16 +485,12 @@ Moreover, we compute the fraction of prematurely evicted keys.
 \label{sec:framework:ocpt}
 
 M\"uhlmeyer et al.~\cite{Muehlmeyer2026} discover object-centric process trees
-(OCPTs) from a stream by maintaining a divergence-free directly-follows graph and
-the relations between activities and object types.
-We transfer their algorithm into our framework, since it does not bound its
-memory.
+(OCPTs) from a stream by maintaining a divergence-free directly-follows graph and the relations between activities and object types.
+We transfer their algorithm into our framework, since it does not bound its memory by a constant.
 Objects are evicted on a schedule, but any number of them can be tracked at the
 same time.
-Moreover, the divergence index, which stores the observed combinations of objects,
-only contains hashes, such that its entries cannot be traced back to an evicted
-object.
-Figure~\ref{fig:ocpt} shows the resulting algorithm $A_{\mi{ocpt}}$.
+Moreover, the divergence index, which stores the observed combinations of objects, only contains hashes, such that its entries cannot be synchronized to evicted objects.
+Figure~\ref{fig:ocpt} depicts the resulting algorithm $A_{\mi{ocpt}}$.
 It keeps the idea of the original algorithm and differs in the following aspects.
 
 \begin{figure}[t]
@@ -552,6 +548,15 @@ $\eta$ is a hash function.}
         a lifecycle.
         Arcs, start and end activities, and relations are evidence for the model
         rather than entities that end, so they are evicted by recency.
+  \item[One eviction parameter.] The original schedule needs two thresholds,
+        $T_{\mi{hint}}$ and $T_{\max}$, since they determine at which point in
+        time an object is evicted.
+        In our framework, the capacity determines when to evict, and the
+        heuristic only decides which object.
+        For this decision, lifetimes are merely compared with each other, so their
+        absolute scale is irrelevant and only the ratio
+        $\rho = T_{\mi{hint}} / T_{\max}$ remains.
+        This streamlines the algorithm and leaves fewer parameters to tune.
   \item[Buffer synchronization.] The divergence index stores the objects of the
         respective type instead of their hash.
         When $B_{\mi{obj}}$ evicts an object, all index entries containing it are
@@ -562,8 +567,7 @@ $\eta$ is a hash function.}
         have no last activity of their own.
   \item[End activities.] The original algorithm derives end activities from the
         tracked objects and loses them with an eviction.
-        We count the last activity of an object when it is evicted, as in
-        Example~\ref{ex:dfg-prime}.
+        We count the last activity of an object when it is evicted, as this marks the estimated end of an object's lifecycle.
 \end{description}
 
 The transfer makes every part of the state subject to a strict memory bound and to
@@ -579,5 +583,6 @@ synchronization, it can also hide divergence.
 Objects that are never evicted, such as long-living resources, do not contribute
 an end activity.
 Finally, the entries of $B_{\mi{div}}$ are no longer of constant size.
-An entry is only inserted if all objects in its key are in $B_{\mi{obj}}$, which
-limits its size to the capacity of $B_{\mi{obj}}$.
+An entry is only inserted if all objects in its key are in $B_{\mi{obj}}$, which limits its size to the capacity of $B_{\mi{obj}}$.
+In practice, we expect the keys to be much smaller, since an event typically
+involves only a few objects of the same type.
