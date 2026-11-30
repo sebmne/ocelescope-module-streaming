@@ -65,9 +65,13 @@ function BufferCard({ buffer, label, positions, sizes }: BufferCardProps) {
         <Box h={HEIGHT} />
       )}
       <Tooltip
-        label="Evictions; premature evictions are those whose key was inserted again later (found so far)."
+        label={
+          `${formatCount(buffer.premature)} of ${formatCount(buffer.evictions)} evictions were premature: the evicted ` +
+          "key was inserted into this buffer again later. An eviction counts only once its key has returned, so the " +
+          "share can still rise while the replay runs."
+        }
         multiline
-        maw={260}
+        maw={300}
       >
         <Text size="10px" c="dimmed">
           {buffer.heuristic} · {formatCount(buffer.evictions)} evicted
