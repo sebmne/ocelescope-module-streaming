@@ -367,7 +367,8 @@ $\mi{count}(b, k)$ denotes the content that results from
 $\mi{ins}(b, k, b[k] + 1)$, and
 $\mi{emit}$ is the one of $A_{\mi{df}}$.
 Besides the new contents, $\mi{upd}$ yields the set $X$ of the objects it
-evicted, which we use in Section~\ref{sec:framework:ocpt}.
+evicted, which the buffer synchronization in Section~\ref{sec:framework:ocpt}
+uses.
 In contrast to $A_{\mi{df}}$, the counts in $B_{\mi{end}}$ never decrease.
 As long as $B_{\mi{end}}$ evicts nothing, $A_{\mi{df}}$ counts
 $b_{\mi{end}}[(\mi{ot}, a)] + |\{o \in \mi{dom}(b_{\mi{obj}}) \mid
@@ -480,173 +481,103 @@ In the following evaluation, we test several heuristics for online discovery
 algorithms and compare the resulting models to the offline discovery.
 Moreover, we compute the fraction of prematurely evicted keys.
 
-\subsection{Streaming Object-Centric Process Trees}
+\subsection{Transferring the Online OCPT Discovery}
 \label{sec:framework:ocpt}
 
-Object-centric process trees are discovered from the divergence-free
-directly-follows (DF\textsuperscript{2}) graph~\cite{Detten2024} and the
-relations between activities and object types.
-We discover both from a stream with the algorithm $A_{\mi{ocpt}}$, following
-M\"uhlmeyer et al.~\cite{Muehlmeyer2026}.
-For an event item $s$ and $\mi{ot} \in \Utype$, let
-$\mi{obj}_{\mi{ot}}(s) = \{o \mid (o, \mi{ot}) \in \mi{tobj}(s)\}$ be the objects
-of $s$ of type $\mi{ot}$.
+M\"uhlmeyer et al.~\cite{Muehlmeyer2026} discover object-centric process trees
+(OCPTs) from a stream by maintaining a divergence-free directly-follows graph and
+the relations between activities and object types.
+We transfer their algorithm into our framework, since it does not bound its
+memory.
+Objects are evicted on a schedule, but any number of them can be tracked at the
+same time.
+Moreover, the divergence index, which stores the observed combinations of objects,
+only contains hashes, such that its entries cannot be traced back to an evicted
+object.
+Figure~\ref{fig:ocpt} shows the resulting algorithm $A_{\mi{ocpt}}$.
+It keeps the idea of the original algorithm and differs in the following aspects.
 
-\begin{definition}[Activity-Type Relations]
-\label{def:relations}
-Let $S$ be a finite stream, $a \in \Uact$, and $\mi{ot} \in \Utype$.
-Let $S_a$ be the event items of $S$ with activity $a$ and at least one object.
-\begin{itemize}
-  \item $(a, \mi{ot}) \in \mi{rel}$ if and only if
-        $\mi{obj}_{\mi{ot}}(s) \neq \emptyset$ for some $s \in S_a$.
-  \item $(a, \mi{ot}) \in \mi{con}$ if and only if
-        $|\mi{obj}_{\mi{ot}}(s)| > 1$ for some $s \in S_a$.
-  \item $(a, \mi{ot}) \in \mi{def}$ if and only if $(a, \mi{ot}) \in \mi{rel}$
-        and $\mi{obj}_{\mi{ot}}(s) = \emptyset$ for some $s \in S_a$.
-  \item $(a, \mi{ot}) \in \mi{div}$ if and only if
-        $\mi{obj}_{\mi{ot}}(s) = \mi{obj}_{\mi{ot}}(s') \neq \emptyset$ and
-        $\mi{obj}(s) \neq \mi{obj}(s')$ for some $s, s' \in S_a$.
-\end{itemize}
-\end{definition}
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+    buf/.style={draw, rounded corners, align=center, font=\scriptsize,
+                minimum width=#1, inner sep=2.5pt},
+    grp/.style={draw, gray, rounded corners},
+    ttl/.style={font=\scriptsize\bfseries},
+    lbl/.style={font=\scriptsize, align=center},
+    >=stealth]
+  \node[buf=23mm, thick] (obj) at (0,0)
+    {$B_{\mi{obj}}$ (\textbf{Lifecycle})\\$o \mapsto (\mi{ot}, a_{\mi{last}})$\\
+     \emph{object tracking}};
+  \node[buf=26mm] (arc) at (3.1,1.15)
+    {$B_{\mi{arc}}$ (LRU)\\$(a', a, \mi{ot}) \mapsto$ count\\\emph{DF arcs}};
+  \node[buf=26mm] (start) at (3.1,0)
+    {$B_{\mi{start}}$ (LRU)\\$(\mi{ot}, a) \mapsto$ count\\
+     \emph{start activities}};
+  \node[buf=26mm] (end) at (3.1,-1.15)
+    {$B_{\mi{end}}$ (LRU)\\$(\mi{ot}, a) \mapsto$ count\\
+     \emph{end activities}};
+  \node[buf=30mm] (rel) at (6.7,0.65)
+    {$B_{\mi{rel}}$ (LRU)\\$(a, \mi{ot}) \mapsto$ flags\\
+     \emph{rel., con., div., def.}};
+  \node[buf=30mm] (div) at (6.7,-0.85)
+    {$B_{\mi{div}}$ (LRU)\\$(a, \mi{ot}, O_{\mi{ot}}) \mapsto \eta(O)$\\
+     \emph{divergence index}};
+  \draw[rounded corners] (-1.4,-2.5) rectangle (8.5,2.35);
+  \draw[grp] (-1.3,-1.8) rectangle (4.6,1.8);
+  \draw[grp] (5.0,-1.8) rectangle (8.4,1.8);
+  \node[ttl] at (1.65,2.05) {directly-follows graph};
+  \node[ttl] at (6.7,2.05) {activity-type relations};
+  \node[lbl] (item) at (-1.95,0) {item\\$s_i$};
+  \node[lbl] (emit) at (9.1,0) {$\mi{emit}$\\[1pt]OCPT};
+  \draw[->] (item) -- (-1.4,0);
+  \draw[->] (8.5,0) -- (emit);
+  \draw[->] (div) -- node[lbl, right, inner sep=1.5pt] {div.} (rel);
+  \draw[->, dashed, thick] (obj.south) ++(0.4,0) |- (end.west)
+    node[lbl, pos=0.5, above right, xshift=-0.5mm] {count\\$a_{\mi{last}}$};
+  \draw[->, dashed, thick] (obj.south) ++(-0.4,0) -- (-0.4,-2.05)
+    -- node[lbl, below, inner sep=1.5pt] {buffer synchronization: evicting $o$ deletes all
+       entries with $o \in O_{\mi{ot}}$} (6.7,-2.05) -- (div.south);
+\end{tikzpicture}
+\caption{Buffer topology of $A_{\mi{ocpt}}$ with the chosen heuristics.
+Dashed arrows show what $\mi{upd}$ does when $B_{\mi{obj}}$ evicts an object $o$.
+$O$ are the objects of an event, $O_{\mi{ot}}$ those of type $\mi{ot}$, and
+$\eta$ is a hash function.}
+\label{fig:ocpt}
+\end{figure}
 
-\begin{definition}[DF\textsuperscript{2} Graph]
-\label{def:df2}
-Let $\mi{arc} \subseteq \Uact \times \Uact \times \Utype$ and
-$\mi{start}, \mi{end} \subseteq \Utype \times \Uact$ be the directly-follows
-arcs, start activities, and end activities of a stream, and let $\mi{rel}$ and
-$\mi{div}$ be its relations.
-The DF\textsuperscript{2} graph is the tuple
-$(\Sigma, E, \Sigma_{\mi{start}}, \Sigma_{\mi{end}})$ with
-\[
-\begin{aligned}
-  \Sigma &= \{a \mid \exists_{\mi{ot}}\ (a, \mi{ot}) \in \mi{rel}\},\\
-  E &= \{(a', a) \in \Sigma \times \Sigma \mid \exists_{\mi{ot}}\
-      (a', a, \mi{ot}) \in \mi{arc} \wedge
-      \neg((a', \mi{ot}) \in \mi{div} \wedge (a, \mi{ot}) \in \mi{div})\},\\
-  \Sigma_{\mi{start}} &= \{a \in \Sigma \mid \exists_{\mi{ot}}\
-      (\mi{ot}, a) \in \mi{start}\},\qquad
-  \Sigma_{\mi{end}} = \{a \in \Sigma \mid \exists_{\mi{ot}}\
-      (\mi{ot}, a) \in \mi{end}\}.
-\end{aligned}
-\]
-\end{definition}
+\begin{description}
+  \item[Bounded state.] Each part of the state becomes a buffer.
+        Only $B_{\mi{obj}}$ uses the lifecycle heuristic, since only objects have
+        a lifecycle.
+        Arcs, start and end activities, and relations are evidence for the model
+        rather than entities that end, so they are evicted by recency.
+  \item[Buffer synchronization.] The divergence index stores the objects of the
+        respective type instead of their hash.
+        When $B_{\mi{obj}}$ evicts an object, all index entries containing it are
+        deleted.
+        Such an entry is only needed again if all of its objects recur in one
+        event, so the deletion is harmless unless the eviction was premature.
+        The lifecycle estimation thereby also manages the index, whose entries
+        have no last activity of their own.
+  \item[End activities.] The original algorithm derives end activities from the
+        tracked objects and loses them with an eviction.
+        We count the last activity of an object when it is evicted, as in
+        Example~\ref{ex:dfg-prime}.
+\end{description}
 
-Offline, $\mi{start}$ and $\mi{end}$ contain the first and last activities of all
-objects.
+The transfer makes every part of the state subject to a strict memory bound and to
+an exchangeable eviction strategy, which allows us to compare strategies for
+OCPT discovery on equal terms.
+As arcs, start, and end activities are counted, rare start and end activities,
+e.g., those caused by premature evictions, can additionally be filtered.
 
-\paragraph{Buffers.}
-The algorithm $A_{\mi{ocpt}}$ extends $A'_{\mi{df}}$ by two buffers.
-$B_{\mi{rel}}$ maps the pairs $(a, \mi{ot}) \in \mi{rel}$ to the properties they
-have, a subset of $\{\mathsf{con}, \mathsf{div}, \mathsf{def}\}$.
-$B_{\mi{div}}$ is the divergence index: it maps $(a, \mi{ot}, O)$ to
-$\eta(\mi{obj}(s))$ for an event item $s$ with activity $a$ and
-$O = \mi{obj}_{\mi{ot}}(s)$, where $\eta$ is a hash function on sets of objects.
-If a later event of $a$ has the same objects $O$ of type $\mi{ot}$, but a
-different hash, then $a$ diverges for $\mi{ot}$.
-An entry is only inserted if $O \subseteq \mi{dom}(b_{\mi{obj}})$.
-Its set thus has at most $c_{\mi{obj}}$ objects, and $B_{\mi{div}}$ stores at
-most $c_{\mi{div}} \cdot c_{\mi{obj}}$ objects in total, where $c_{\mi{obj}}$ and
-$c_{\mi{div}}$ are the capacities of the two buffers.
-
-Algorithm~\ref{alg:ocpt} defines $\mi{upd}$.
-Deficiency arises in two cases: a type that is already related is missing in the
-event, or a type appears for the first time although the activity has occurred
-before.
-In both cases, $\mi{ot}$ is in exactly one of the sets $R$ and $T$.
-
-\begin{algorithm}[t]
-\caption{The function $\mi{upd}$ of $A_{\mi{ocpt}}$.
-Line~\ref{alg:ocpt:coupling} is the optional coupled removal.}
-\label{alg:ocpt}
-\begin{algorithmic}[1]
-\Function{upd}{$(b_{\mi{obj}}, b_{\mi{arc}}, b_{\mi{start}}, b_{\mi{end}},
-                 b_{\mi{rel}}, b_{\mi{div}}), s$}
-  \If{$s$ is an event item $((a, \_, \_), \_)$ with
-      $\mi{obj}(s) \neq \emptyset$}
-    \State $(b_{\mi{obj}}, b_{\mi{arc}}, b_{\mi{start}}, b_{\mi{end}}), X \gets
-           \Call{upd'}{(b_{\mi{obj}}, b_{\mi{arc}}, b_{\mi{start}},
-           b_{\mi{end}}), s}$
-    \State delete all $(a', \mi{ot}, O)$ with $O \cap X \neq \emptyset$ from
-           $b_{\mi{div}}$ \label{alg:ocpt:coupling}
-    \State $T \gets \{\mi{ot} \mid \mi{obj}_{\mi{ot}}(s) \neq \emptyset\}$
-    \State $R \gets \{\mi{ot} \mid (a, \mi{ot}) \in \mi{dom}(b_{\mi{rel}})\}$
-    \For{$\mi{ot} \in R \cup T$, those in $R$ first}
-      \State $O \gets \mi{obj}_{\mi{ot}}(s)$
-      \State $F \gets b_{\mi{rel}}(a, \mi{ot})$ if $\mi{ot} \in R$, otherwise
-             $\emptyset$
-      \If{$R \neq \emptyset$ and $\mi{ot} \notin R \cap T$}
-        \State $F \gets F \cup \{\mathsf{def}\}$
-      \EndIf
-      \If{$|O| > 1$}
-        \State $F \gets F \cup \{\mathsf{con}\}$
-      \EndIf
-      \If{$\mi{ot} \in T$ and $\mathsf{div} \notin F$}
-        \State $k \gets (a, \mi{ot}, O)$
-        \If{$k \in \mi{dom}(b_{\mi{div}})$ and
-            $b_{\mi{div}}(k) \neq \eta(\mi{obj}(s))$}
-          \State $F \gets F \cup \{\mathsf{div}\}$
-          \State delete all $(a, \mi{ot}, O')$ from $b_{\mi{div}}$
-        \ElsIf{$O \subseteq \mi{dom}(b_{\mi{obj}})$}
-          \State $(b_{\mi{div}}, \_) \gets
-                 \mi{ins}(b_{\mi{div}}, k, \eta(\mi{obj}(s)))$
-        \EndIf
-      \EndIf
-      \State $(b_{\mi{rel}}, \_) \gets \mi{ins}(b_{\mi{rel}}, (a, \mi{ot}), F)$
-    \EndFor
-  \EndIf
-  \State \Return $(b_{\mi{obj}}, b_{\mi{arc}}, b_{\mi{start}}, b_{\mi{end}},
-                   b_{\mi{rel}}, b_{\mi{div}})$
-\EndFunction
-\end{algorithmic}
-\end{algorithm}
-
-\paragraph{Emitting a tree.}
-The function $\mi{emit}$ builds the DF\textsuperscript{2} graph of
-Definition~\ref{def:df2} from $\mi{dom}(b_{\mi{arc}})$,
-$\mi{dom}(b_{\mi{start}})$, $\mi{dom}(b_{\mi{end}})$, and the relations in
-$b_{\mi{rel}}$.
-It then applies an inductive miner to the graph and annotates each leaf with the
-relations of its activity.
-The miner is a parameter of the algorithm.
-Optionally, a start activity $(\mi{ot}, a)$ is only used if
-$b_{\mi{start}}[(\mi{ot}, a)] \ge f \cdot \sum_{a'}
-b_{\mi{start}}[(\mi{ot}, a')]$ for a threshold $f \in [0, 1]$, and likewise for
-end activities.
-This filters start and end activities that are too rare to be trusted yet, e.g.,
-because they stem from premature evictions.
-
-\paragraph{Coupled removal.}
-An eviction should propagate to entries that only wait for the next event of the
-evicted object, but not to entries that are evidence for the model.
-If $B_{\mi{obj}}$ evicts an object, $B_{\mi{arc}}$, $B_{\mi{start}}$, and
-$B_{\mi{rel}}$ therefore keep what the object contributed, and its last activity
-is counted in $B_{\mi{end}}$.
-The entries of $B_{\mi{div}}$ whose set contains the object, however, are
-deleted.
-This concerns only the sets in the keys: if a patient is evicted, the entry
-$(\mi{surgery}, \mi{doctor}, \{D_2\})$ has to stay, since $D_2$ together with
-another patient shows divergence.
-The following proposition shows that the deletion is safe.
-
-\begin{proposition}
-\label{prop:coupling}
-Let $b_{\mi{div}}$ be the content of $B_{\mi{div}}$ after item $s_i$, let
-$(a, \mi{ot}, O) \in \mi{dom}(b_{\mi{div}})$, and let $o \in O$ be an object that
-occurs in no item $s_j$ with $j > i$.
-If $B_{\mi{div}}$ evicts nothing after $s_i$, then deleting
-$(a, \mi{ot}, O)$ after $s_i$ changes no later model.
-\end{proposition}
-
-\begin{proof}
-After $s_i$, the value of $(a, \mi{ot}, O)$ is only read while processing an
-event item $s_j$ of $a$ with $\mi{obj}_{\mi{ot}}(s_j) = O$.
-Since $o \in O$ occurs in no such item, the value is never read, and the key is
-not inserted again.
-As $B_{\mi{div}}$ evicts nothing, the deletion does not affect its other entries,
-and $\mi{emit}$ does not read $B_{\mi{div}}$.
-\end{proof}
-
-If the eviction of $o$ is not premature, $o$ occurs in no later item, so the
-coupled removal does not change the model.
-If $B_{\mi{div}}$ evicts entries, the removal makes room for entries that can
-still show divergence.
+In return, the exactness of the unbounded baseline of~\cite{Muehlmeyer2026} is
+lost.
+A premature eviction adds false start and end activities, and through the
+synchronization, it can also hide divergence.
+Objects that are never evicted, such as long-living resources, do not contribute
+an end activity.
+Finally, the entries of $B_{\mi{div}}$ are no longer of constant size.
+An entry is only inserted if all objects in its key are in $B_{\mi{obj}}$, which
+limits its size to the capacity of $B_{\mi{obj}}$.
