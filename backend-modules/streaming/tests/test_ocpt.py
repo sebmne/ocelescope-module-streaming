@@ -227,3 +227,41 @@ def test_without_premature_evictions_coupled_removal_does_not_change_the_model()
                 assert coupled.relations() == uncoupled.relations()
                 assert coupled.graph() == uncoupled.graph()
     assert compared >= 20
+
+
+# Count filter
+
+
+def orders(*activities: str) -> list[StreamItem]:
+    """One order per activity, each with a single event."""
+    return [event(activity, [(f"o{index}", ORDER)], index) for index, activity in enumerate(activities)]
+
+
+@pytest.mark.parametrize(
+    ("min_share", "starts"),
+    [(0, {"a", "b"}), (0.1, {"a", "b"}), (0.11, {"a"}), (0.9, {"a"}), (0.91, set()), (1, set())],
+)
+def test_rare_starts_are_filtered(min_share: float, starts: set[str]) -> None:
+    algorithm = bounded(obj=100, min_share=min_share)
+    run(algorithm, orders(*"aaaaaaaaab"))
+    assert algorithm.graph().starts == starts
+
+
+def test_rare_ends_are_filtered() -> None:
+    # All objects but the last are evicted, so "a" ends nine lifecycles and "b" one.
+    algorithm = bounded(obj=1, min_share=0.2)
+    run(algorithm, orders(*"aaaaaaaaabc"))
+    assert algorithm.graph().ends == {"a"}
+
+
+def test_shares_are_computed_per_object_type() -> None:
+    # "b" is rare among all starts, but the only start of items.
+    algorithm = bounded(obj=100, min_share=0.5)
+    run(algorithm, [*orders(*"aaaaaaaaa"), event("b", [("i1", ITEM)], 10)])
+    assert algorithm.graph().starts == {"a", "b"}
+
+
+def test_filtered_activities_stay_in_the_graph() -> None:
+    algorithm = bounded(obj=100, min_share=0.2)
+    run(algorithm, orders(*"aaaaaaaaab"))
+    assert algorithm.graph().activities == {"a", "b"}

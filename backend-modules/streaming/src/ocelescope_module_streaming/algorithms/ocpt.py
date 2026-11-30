@@ -14,10 +14,13 @@ are deleted. Such an entry is only read again by an event with exactly the objec
 object returns, i.e. unless its eviction was premature, deleting the entry changes nothing. The
 other buffers keep what the object contributed, and evictions from B_div cause no deletions.
 
-The model is the process tree mined from the DF² graph, with the relations at its leaves.
+The model is the process tree mined from the DF² graph, with the relations at its leaves. The count
+filter (optional) leaves out start and end activities of a type that are too rare among the starts
+or ends of this type to be trusted yet, e.g. because they stem from premature evictions.
 """
 
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -25,10 +28,18 @@ from pydantic import BaseModel, ConfigDict, Field
 from ocelescope_module_streaming.algorithms.directly_follows_prime import DF_PRIME_BUFFERS, upd_df_prime
 from ocelescope_module_streaming.framework import BufferSpec, CoupledRemoval, StreamingAlgorithm, register_algorithm
 from ocelescope_module_streaming.mining import build_ocpt
-from ocelescope_module_streaming.models import OCPT, ActivityType, DF2Graph, Relations
+from ocelescope_module_streaming.models import OCPT, ActivityType, DF2Graph, Endpoint, Relations
 from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, TypedObject, tobj
 
 CON, DIV, DEF = "con", "div", "def"
+
+
+def frequent(counts: Mapping[Endpoint, int], min_share: float) -> set[str]:
+    """The activities with a share of at least `min_share` among the counts of some object type."""
+    totals: Counter[str] = Counter()
+    for (object_type, _), count in counts.items():
+        totals[object_type] += count
+    return {a for (object_type, a), count in counts.items() if count >= min_share * totals[object_type]}
 
 
 class OCPTParams(BaseModel):
@@ -38,6 +49,13 @@ class OCPTParams(BaseModel):
         default=True,
         title="Coupled removal",
         description="When B_obj evicts an object, delete the entries of B_div whose object set contains it.",
+    )
+    min_share: float = Field(
+        default=0.0,
+        ge=0,
+        le=1,
+        title="Count filter f",
+        description="The least share a start (or end) activity needs among the starts (or ends) of its object type.",
     )
 
 
@@ -77,6 +95,7 @@ class OnlineOCPT(StreamingAlgorithm[OCPT]):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         assert isinstance(self.params, OCPTParams)
+        self.min_share = self.params.min_share
         self.coupling: CoupledRemoval | None = None
         if self.params.coupled_removal:
             self.coupling = CoupledRemoval(
@@ -154,8 +173,8 @@ class OnlineOCPT(StreamingAlgorithm[OCPT]):
                 for a, b, ot in self.buffers["arc"].keys()
                 if a in activities and b in activities and not ((a, ot) in relations.div and (b, ot) in relations.div)
             ),
-            starts=activities & {a for _, a in self.buffers["start"].keys()},
-            ends=activities & {a for _, a in self.buffers["end"].keys()},
+            starts=activities & frequent(self.buffers["start"].content, self.min_share),
+            ends=activities & frequent(self.buffers["end"].content, self.min_share),
         )
 
     def emit(self) -> OCPT:
