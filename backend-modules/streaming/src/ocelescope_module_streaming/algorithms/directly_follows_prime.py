@@ -9,7 +9,13 @@ nothing, the counts of A_df are those of A_df' plus the last activities of the b
 from collections.abc import Mapping, Sequence
 
 from ocelescope_module_streaming.algorithms.directly_follows import DirectlyFollows, ObjectEntry, inc
-from ocelescope_module_streaming.framework import Buffer, BufferSpec, StreamingAlgorithm, register_algorithm
+from ocelescope_module_streaming.framework import (
+    Buffer,
+    BufferSpec,
+    CouplingSpec,
+    StreamingAlgorithm,
+    register_algorithm,
+)
 from ocelescope_module_streaming.models import DFG, build_ocdfg
 from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, TypedObject, tobj
 
@@ -26,6 +32,8 @@ DF_PRIME_BUFFERS = (
     ),
 )
 """The buffers of A_df', which A_ocpt uses as well."""
+
+DF_PRIME_COUPLINGS = (CouplingSpec("obj", "end", "count the last activity of o"),)
 
 
 def upd_df_prime(buffers: Mapping[str, Buffer], activity: str, objects: Sequence[TypedObject]) -> list[str]:
@@ -63,6 +71,7 @@ class DirectlyFollowsPrime(StreamingAlgorithm[DFG]):
     model_label = "OC-DFG"
     stream = StreamOptions(events=True, o2o_updates=False, attribute_updates=False)
     buffer_specs = DF_PRIME_BUFFERS
+    couplings = DF_PRIME_COUPLINGS
 
     def upd(self, item: StreamItem) -> None:
         if isinstance(item.x, Event):

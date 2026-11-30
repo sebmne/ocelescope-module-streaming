@@ -38,7 +38,7 @@ from typing import Any, NamedTuple
 
 from pydantic import Field
 
-from ocelescope_module_streaming.algorithms.coupling import CouplingParams
+from ocelescope_module_streaming.algorithms.coupling import CouplingParams, synchronized
 from ocelescope_module_streaming.framework import BufferSpec, CoupledRemoval, StreamingAlgorithm, register_algorithm
 from ocelescope_module_streaming.models import (
     EVENT_CARDINALITIES,
@@ -99,6 +99,10 @@ class LissTotem(StreamingAlgorithm[Totem]):
     model_label = "TOTeM"
     stream = StreamOptions(events=True, o2o_updates=True, attribute_updates=False)
     Params = TotemParams
+    couplings = (
+        *synchronized("objects", "lifespans", "log_cardinality"),
+        *synchronized("object_types", "lifespans", "log_cardinality", "event_cardinality"),
+    )
     buffer_specs = (
         BufferSpec(
             "lifespans",

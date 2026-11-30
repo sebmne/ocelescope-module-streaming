@@ -10,6 +10,14 @@ def _buffer(capacity: int, heuristic: str = "fifo", **params: object) -> BufferC
 
 LIFECYCLE = {"t_int": 200, "t_max": 2000, "c_hist": 100}
 
+_OCPT_BUFFERS = {
+    "arc": _buffer(1000, "lru"),
+    "start": _buffer(200, "lru"),
+    "end": _buffer(200, "lru"),
+    "rel": _buffer(500, "lru"),
+    "div": _buffer(1000, "lru"),
+}
+
 PRESETS: list[Preset] = [
     Preset(
         key="liss_ocdfg_fifo",
@@ -73,5 +81,31 @@ PRESETS: list[Preset] = [
             "start": _buffer(200, "lru"),
             "end": _buffer(200, "lru"),
         },
+    ),
+    Preset(
+        key="df_prime_lifecycle",
+        label="Directly-follows (A_df') · lifecycle objects",
+        description="As A_df with the lifecycle heuristic, but ends are counted only when an object is evicted.",
+        algorithm="df_prime",
+        buffers={
+            "obj": _buffer(100, "lifecycle", **LIFECYCLE),
+            "arc": _buffer(1000, "lru"),
+            "start": _buffer(200, "lru"),
+            "end": _buffer(200, "lru"),
+        },
+    ),
+    Preset(
+        key="ocpt_lifecycle",
+        label="OCPT (A_ocpt) · lifecycle objects",
+        description="300 objects with the lifecycle heuristic and coupled removal from the divergence index.",
+        algorithm="ocpt",
+        buffers={**_OCPT_BUFFERS, "obj": _buffer(300, "lifecycle", **LIFECYCLE)},
+    ),
+    Preset(
+        key="ocpt_lru",
+        label="OCPT (A_ocpt) · LRU objects",
+        description="300 objects with LRU and coupled removal from the divergence index.",
+        algorithm="ocpt",
+        buffers={**_OCPT_BUFFERS, "obj": _buffer(300, "lru")},
     ),
 ]

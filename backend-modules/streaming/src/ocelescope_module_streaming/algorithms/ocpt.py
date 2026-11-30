@@ -25,8 +25,18 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ocelescope_module_streaming.algorithms.directly_follows_prime import DF_PRIME_BUFFERS, upd_df_prime
-from ocelescope_module_streaming.framework import BufferSpec, CoupledRemoval, StreamingAlgorithm, register_algorithm
+from ocelescope_module_streaming.algorithms.directly_follows_prime import (
+    DF_PRIME_BUFFERS,
+    DF_PRIME_COUPLINGS,
+    upd_df_prime,
+)
+from ocelescope_module_streaming.framework import (
+    BufferSpec,
+    CoupledRemoval,
+    CouplingSpec,
+    StreamingAlgorithm,
+    register_algorithm,
+)
 from ocelescope_module_streaming.mining import build_ocpt
 from ocelescope_module_streaming.models import OCPT, ActivityType, DF2Graph, Endpoint, Relations
 from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, TypedObject, tobj
@@ -70,6 +80,10 @@ class OnlineOCPT(StreamingAlgorithm[OCPT]):
     model_label = "OCPT"
     stream = StreamOptions(events=True, o2o_updates=False, attribute_updates=False)
     Params = OCPTParams
+    couplings = (
+        *DF_PRIME_COUPLINGS,
+        CouplingSpec("obj", "div", "delete the entries containing o", param="coupled_removal"),
+    )
     buffer_specs = (
         *DF_PRIME_BUFFERS,
         BufferSpec(

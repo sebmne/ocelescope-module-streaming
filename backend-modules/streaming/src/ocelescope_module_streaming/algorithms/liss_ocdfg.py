@@ -25,7 +25,7 @@ other buffer. The object-centric priority policies are not implemented.
 from collections import Counter
 from typing import Any, NamedTuple
 
-from ocelescope_module_streaming.algorithms.coupling import CouplingParams
+from ocelescope_module_streaming.algorithms.coupling import CouplingParams, synchronized
 from ocelescope_module_streaming.framework import BufferSpec, CoupledRemoval, StreamingAlgorithm, register_algorithm
 from ocelescope_module_streaming.models import DFG, Arc, Endpoint, build_ocdfg
 from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, Timestamp, seconds_between, tobj
@@ -61,6 +61,7 @@ class LissOCDFG(StreamingAlgorithm[DFG]):
     model_label = "OC-DFG"
     stream = StreamOptions(events=True, o2o_updates=False, attribute_updates=False)
     Params = CouplingParams
+    couplings = (*synchronized("objects", "objects", "arcs"), *synchronized("object_types", "objects", "arcs"))
     buffer_specs = (
         BufferSpec(
             "objects",

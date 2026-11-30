@@ -56,6 +56,28 @@ class BufferSpec:
     holds_model: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class CouplingSpec:
+    """A dependency between two buffers that an algorithm declares: what its upd does with the
+    target buffer when the source buffer evicts an entry.
+
+    This is a description for the catalog. The coupling itself is implemented in upd.
+
+    Attributes:
+        source: The buffer that evicts.
+        target: The buffer that is written or from which entries are deleted.
+        label: What happens, e.g. "delete the entries of o".
+        param: The parameter of the algorithm that enables the coupling; None if it is always on.
+        values: The values of the parameter that enable it.
+    """
+
+    source: str
+    target: str
+    label: str
+    param: str | None = None
+    values: tuple[bool | str, ...] = (True,)
+
+
 class BufferConfig(BaseModel):
     """The capacity and heuristic of one buffer."""
 
@@ -95,6 +117,8 @@ class StreamingAlgorithm(ABC, Generic[M]):
     description: ClassVar[str]
     model_label: ClassVar[str]
     buffer_specs: ClassVar[tuple[BufferSpec, ...]]
+    couplings: ClassVar[tuple[CouplingSpec, ...]] = ()
+    """The dependencies between the buffers, for the catalog."""
     stream: ClassVar[StreamOptions] = StreamOptions()
     """The item kinds the algorithm uses; replays include these by default."""
     Params: ClassVar[type[BaseModel]] = NoAlgorithmParams
