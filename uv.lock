@@ -1377,6 +1377,7 @@ version = "0.1.0"
 source = { editable = "backend-modules/streaming" }
 dependencies = [
     { name = "ocelescope-backend" },
+    { name = "pm4py" },
 ]
 
 [package.dev-dependencies]
@@ -1387,7 +1388,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "ocelescope-backend", specifier = ">=0.13.0" }]
+requires-dist = [
+    { name = "ocelescope-backend", specifier = ">=0.13.0" },
+    { name = "pm4py", specifier = "~=2.7.23" },
+]
 
 [package.metadata.requires-dev]
 dev = [
