@@ -146,8 +146,8 @@ where the key $x = h(b, \mathbf{p}, i)$ is \emph{evicted}, $h$ is the selection
 function of the heuristic $H$.
 \end{definition}
 
-% For a content $b$ with values in $\mathbb{N}$, let $b[k] = b(k)$ if
-% $k \in \mi{dom}(b)$ and $b[k] = 0$ otherwise.
+For a content $b$ with values in $\mathbb{N}$, let $b[k] = b(k)$ if
+$k \in \mi{dom}(b)$ and $b[k] = 0$ otherwise.
 
 \begin{definition}[Heuristic]
 \label{def:heuristic}
@@ -213,16 +213,16 @@ that exceeds its estimated lifetime the most.
 \begin{definition}[Lifecycle Heuristic]
 \label{def:lifecycle}
 Let $T_{\mi{int}}, T_{\max}, c_{\mi{hist}} \in \mathbb{N}$ with
-$T_{\mi{int}} < T_{\max}$ and $c_{\mi{hist}} \ge 1$, and let $c$ be the
-capacity of a buffer whose values are pairs $(\mi{ot}, a)$ of an object type
+$T_{\mi{int}} < T_{\max}$ and $c_{\mi{hist}} \ge 1$, let $z > 0$, and let $c$ be
+the capacity of a buffer whose values are pairs $(\mi{ot}, a)$ of an object type
 and a last activity.
 The lifecycle heuristic is $H_{\mi{LC}} = (\la P_{\mi{last}}, P_{\mi{hist}} \ra,
 h, u)$ with the private buffers $P_{\mi{last}} = (K, \mathbb{N}, c, H_{\mi{RR}})$
 for the position of the last insertion of each object and
 $P_{\mi{hist}} = (\Utype \times \Uact, \mathbb{N}, c_{\mi{hist}}, H_{\mi{LFU}})$
 for a histogram of the values of evicted objects.
-On insertion, $u$ sets the position in $p_{\mi{last}}$, and on deletion, it
-deletes the object from $p_{\mi{last}}$.
+On insertion, $u$ sets the position in $p_{\mi{last}}$, and on deletion or
+eviction, it deletes the object from $p_{\mi{last}}$.
 On eviction of $(o, (\mi{ot}, a))$, it also inserts $(\mi{ot}, a)$ into
 $p_{\mi{hist}}$ with the count $p_{\mi{hist}}[(\mi{ot}, a)] + 1$.
 The selection function is
@@ -230,11 +230,28 @@ The selection function is
   h(b, (p_{\mi{last}}, p_{\mi{hist}}), i) = \arg\max_{o \in \mi{dom}(b)}
     \frac{i - p_{\mi{last}}(o)}{\mi{life}(b(o))},
 \]
-where $\mi{life}(\mi{ot}, a) \in [T_{\mi{int}} + 1, T_{\max}]$ is the delay
-after which~\cite{Muehlmeyer2026} evict an object of type $\mi{ot}$ with last
-activity $a$, given $n = \sum_{a' \in \Uact} p_{\mi{hist}}[(\mi{ot}, a')]$
-completed lifecycles of type $\mi{ot}$, of which $n_a = p_{\mi{hist}}[(\mi{ot},
-a)]$ end with $a$.
+with ties broken by the fixed order on the keys.
+Let $n = \sum_{a' \in \Uact} p_{\mi{hist}}[(\mi{ot}, a')]$ be the number of
+evicted objects of type $\mi{ot}$ in the histogram, of which
+$n_a = p_{\mi{hist}}[(\mi{ot}, a)]$ were evicted with last activity $a$.
+The expected lifetime $\mi{life}(\mi{ot}, a) \in [T_{\mi{int}} + 1, T_{\max}]$
+is the delay after which~\cite{Muehlmeyer2026} evict an object of type
+$\mi{ot}$ with last activity $a$:
+\[
+  \mi{life}(\mi{ot}, a) =
+  \begin{cases}
+    T_{\max} & \text{if } \kappa = 0,\\
+    T_{\mi{int}} + 1 & \text{if } \kappa \ge 0.9999,\\
+    T_{\mi{int}} + \bigl\lceil (T_{\max} - T_{\mi{int}}) \cdot
+      0.95^{\kappa / (1 - \kappa)} \bigr\rceil & \text{otherwise,}
+  \end{cases}
+\]
+where $\kappa$ is the lower bound of the Beta-binomial credible interval that
+$a$ ends a lifecycle of type $\mi{ot}$,
+\[
+  \kappa = \max\left(0,\ \frac{n_a + 1}{n + 2} - z \cdot
+  \sqrt{\frac{(n_a + 1)(n - n_a + 1)}{(n + 2)^2 (n + 3)}}\right).
+\]
 \end{definition}
 
 The expected lifetime is short if $a$ often ends lifecycles of type
@@ -244,7 +261,8 @@ expected, and such objects are evicted first.
 In contrast to~\cite{Muehlmeyer2026}, nothing is evicted before a buffer is
 full, and the histogram has a fixed capacity, so the memory stays bounded.
 If the capacity covers all pairs of object types and activities, the histogram
-counts all evictions.
+counts all evictions, including premature ones.
+We use $z = 1$ as in~\cite{Muehlmeyer2026}.
 
 \subsection{Streaming Algorithms}
 \label{sec:framework:algorithms}
@@ -338,6 +356,54 @@ The symbol $\_$ marks components that are not needed.}
 \end{algorithmic}
 \end{algorithm}
 
+% TODO (team): decide whether the paper uses A_df or A_df' (issue #5).
+\begin{example}[End Activities on Eviction]
+\label{ex:dfg-prime}
+In $A_{\mi{df}}$, the last activity of every object is an end activity, also of
+objects that are still in progress.
+The algorithm $A'_{\mi{df}}$ has the same buffers, but only counts the last
+activity of an object as an end activity when the object is evicted from
+$B_{\mi{obj}}$.
+Algorithm~\ref{alg:dfg-prime} defines $\mi{upd}$, where
+$\mi{count}(b, k)$ denotes the content that results from
+$\mi{ins}(b, k, b[k] + 1)$, and
+$\mi{emit}$ is the one of $A_{\mi{df}}$.
+Besides the new contents, $\mi{upd}$ yields the set $X$ of the objects it
+evicted, which we use in Section~\ref{sec:framework:ocpt}.
+In contrast to $A_{\mi{df}}$, the counts in $B_{\mi{end}}$ never decrease.
+As long as $B_{\mi{end}}$ evicts nothing, $A_{\mi{df}}$ counts
+$b_{\mi{end}}[(\mi{ot}, a)] + |\{o \in \mi{dom}(b_{\mi{obj}}) \mid
+b_{\mi{obj}}(o) = (\mi{ot}, a)\}|$ ends with the buffers of $A'_{\mi{df}}$.
+\end{example}
+
+\begin{algorithm}[t]
+\caption{The function $\mi{upd}$ of $A'_{\mi{df}}$, which also yields the
+evicted objects $X$.}
+\label{alg:dfg-prime}
+\begin{algorithmic}[1]
+\Function{upd'}{$(b_{\mi{obj}}, b_{\mi{arc}}, b_{\mi{start}}, b_{\mi{end}}), s$}
+  \State $X \gets \emptyset$
+  \If{$s$ is an event item $((a, \_, \_), \_)$}
+    \For{$(o, \mi{ot}) \in \mi{tobj}(s)$, those with
+         $o \in \mi{dom}(b_{\mi{obj}})$ first}
+      \If{$o \in \mi{dom}(b_{\mi{obj}})$}
+        \State $(\_, a') \gets b_{\mi{obj}}(o)$
+        \State $b_{\mi{arc}} \gets \mi{count}(b_{\mi{arc}}, (a', a, \mi{ot}))$
+      \Else
+        \State $b_{\mi{start}} \gets \mi{count}(b_{\mi{start}}, (\mi{ot}, a))$
+      \EndIf
+      \State $(b_{\mi{obj}}, e) \gets \mi{ins}(b_{\mi{obj}}, o, (\mi{ot}, a))$
+      \If{$e = (x, (\mi{ot}_x, a_x))$}
+        \State $b_{\mi{end}} \gets \mi{count}(b_{\mi{end}}, (\mi{ot}_x, a_x))$
+        \State $X \gets X \cup \{x\}$
+      \EndIf
+    \EndFor
+  \EndIf
+  \State \Return $(b_{\mi{obj}}, b_{\mi{arc}}, b_{\mi{start}}, b_{\mi{end}}), X$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
 \begin{example}[Bounded Run]
 \label{ex:run}
 We run $A_{\mi{df}}$ on $S_{\mi{ex}}$.
@@ -415,3 +481,174 @@ premature evictions once the buffers holding the model are large enough.
 In the following evaluation, we test several heuristics for online discovery
 algorithms and compare the resulting models to the offline discovery.
 Moreover, we compute the fraction of prematurely evicted keys.
+
+\subsection{Streaming Object-Centric Process Trees}
+\label{sec:framework:ocpt}
+
+Object-centric process trees are discovered from the divergence-free
+directly-follows (DF\textsuperscript{2}) graph~\cite{Detten2024} and the
+relations between activities and object types.
+We discover both from a stream with the algorithm $A_{\mi{ocpt}}$, following
+M\"uhlmeyer et al.~\cite{Muehlmeyer2026}.
+For an event item $s$ and $\mi{ot} \in \Utype$, let
+$\mi{obj}_{\mi{ot}}(s) = \{o \mid (o, \mi{ot}) \in \mi{tobj}(s)\}$ be the objects
+of $s$ of type $\mi{ot}$.
+
+\begin{definition}[Activity-Type Relations]
+\label{def:relations}
+Let $S$ be a finite stream, $a \in \Uact$, and $\mi{ot} \in \Utype$.
+Let $S_a$ be the event items of $S$ with activity $a$ and at least one object.
+\begin{itemize}
+  \item $(a, \mi{ot}) \in \mi{rel}$ if and only if
+        $\mi{obj}_{\mi{ot}}(s) \neq \emptyset$ for some $s \in S_a$.
+  \item $(a, \mi{ot}) \in \mi{con}$ if and only if
+        $|\mi{obj}_{\mi{ot}}(s)| > 1$ for some $s \in S_a$.
+  \item $(a, \mi{ot}) \in \mi{def}$ if and only if $(a, \mi{ot}) \in \mi{rel}$
+        and $\mi{obj}_{\mi{ot}}(s) = \emptyset$ for some $s \in S_a$.
+  \item $(a, \mi{ot}) \in \mi{div}$ if and only if
+        $\mi{obj}_{\mi{ot}}(s) = \mi{obj}_{\mi{ot}}(s') \neq \emptyset$ and
+        $\mi{obj}(s) \neq \mi{obj}(s')$ for some $s, s' \in S_a$.
+\end{itemize}
+\end{definition}
+
+\begin{definition}[DF\textsuperscript{2} Graph]
+\label{def:df2}
+Let $\mi{arc} \subseteq \Uact \times \Uact \times \Utype$ and
+$\mi{start}, \mi{end} \subseteq \Utype \times \Uact$ be the directly-follows
+arcs, start activities, and end activities of a stream, and let $\mi{rel}$ and
+$\mi{div}$ be its relations.
+The DF\textsuperscript{2} graph is the tuple
+$(\Sigma, E, \Sigma_{\mi{start}}, \Sigma_{\mi{end}})$ with
+\[
+\begin{aligned}
+  \Sigma &= \{a \mid \exists_{\mi{ot}}\ (a, \mi{ot}) \in \mi{rel}\},\\
+  E &= \{(a', a) \in \Sigma \times \Sigma \mid \exists_{\mi{ot}}\
+      (a', a, \mi{ot}) \in \mi{arc} \wedge
+      \neg((a', \mi{ot}) \in \mi{div} \wedge (a, \mi{ot}) \in \mi{div})\},\\
+  \Sigma_{\mi{start}} &= \{a \in \Sigma \mid \exists_{\mi{ot}}\
+      (\mi{ot}, a) \in \mi{start}\},\qquad
+  \Sigma_{\mi{end}} = \{a \in \Sigma \mid \exists_{\mi{ot}}\
+      (\mi{ot}, a) \in \mi{end}\}.
+\end{aligned}
+\]
+\end{definition}
+
+Offline, $\mi{start}$ and $\mi{end}$ contain the first and last activities of all
+objects.
+
+\paragraph{Buffers.}
+The algorithm $A_{\mi{ocpt}}$ extends $A'_{\mi{df}}$ by two buffers.
+$B_{\mi{rel}}$ maps the pairs $(a, \mi{ot}) \in \mi{rel}$ to the properties they
+have, a subset of $\{\mathsf{con}, \mathsf{div}, \mathsf{def}\}$.
+$B_{\mi{div}}$ is the divergence index: it maps $(a, \mi{ot}, O)$ to
+$\eta(\mi{obj}(s))$ for an event item $s$ with activity $a$ and
+$O = \mi{obj}_{\mi{ot}}(s)$, where $\eta$ is a hash function on sets of objects.
+If a later event of $a$ has the same objects $O$ of type $\mi{ot}$, but a
+different hash, then $a$ diverges for $\mi{ot}$.
+An entry is only inserted if $O \subseteq \mi{dom}(b_{\mi{obj}})$.
+Its set thus has at most $c_{\mi{obj}}$ objects, and $B_{\mi{div}}$ stores at
+most $c_{\mi{div}} \cdot c_{\mi{obj}}$ objects in total, where $c_{\mi{obj}}$ and
+$c_{\mi{div}}$ are the capacities of the two buffers.
+
+Algorithm~\ref{alg:ocpt} defines $\mi{upd}$.
+Deficiency arises in two cases: a type that is already related is missing in the
+event, or a type appears for the first time although the activity has occurred
+before.
+In both cases, $\mi{ot}$ is in exactly one of the sets $R$ and $T$.
+
+\begin{algorithm}[t]
+\caption{The function $\mi{upd}$ of $A_{\mi{ocpt}}$.
+Line~\ref{alg:ocpt:coupling} is the optional coupled removal.}
+\label{alg:ocpt}
+\begin{algorithmic}[1]
+\Function{upd}{$(b_{\mi{obj}}, b_{\mi{arc}}, b_{\mi{start}}, b_{\mi{end}},
+                 b_{\mi{rel}}, b_{\mi{div}}), s$}
+  \If{$s$ is an event item $((a, \_, \_), \_)$ with
+      $\mi{obj}(s) \neq \emptyset$}
+    \State $(b_{\mi{obj}}, b_{\mi{arc}}, b_{\mi{start}}, b_{\mi{end}}), X \gets
+           \Call{upd'}{(b_{\mi{obj}}, b_{\mi{arc}}, b_{\mi{start}},
+           b_{\mi{end}}), s}$
+    \State delete all $(a', \mi{ot}, O)$ with $O \cap X \neq \emptyset$ from
+           $b_{\mi{div}}$ \label{alg:ocpt:coupling}
+    \State $T \gets \{\mi{ot} \mid \mi{obj}_{\mi{ot}}(s) \neq \emptyset\}$
+    \State $R \gets \{\mi{ot} \mid (a, \mi{ot}) \in \mi{dom}(b_{\mi{rel}})\}$
+    \For{$\mi{ot} \in R \cup T$, those in $R$ first}
+      \State $O \gets \mi{obj}_{\mi{ot}}(s)$
+      \State $F \gets b_{\mi{rel}}(a, \mi{ot})$ if $\mi{ot} \in R$, otherwise
+             $\emptyset$
+      \If{$R \neq \emptyset$ and $\mi{ot} \notin R \cap T$}
+        \State $F \gets F \cup \{\mathsf{def}\}$
+      \EndIf
+      \If{$|O| > 1$}
+        \State $F \gets F \cup \{\mathsf{con}\}$
+      \EndIf
+      \If{$\mi{ot} \in T$ and $\mathsf{div} \notin F$}
+        \State $k \gets (a, \mi{ot}, O)$
+        \If{$k \in \mi{dom}(b_{\mi{div}})$ and
+            $b_{\mi{div}}(k) \neq \eta(\mi{obj}(s))$}
+          \State $F \gets F \cup \{\mathsf{div}\}$
+          \State delete all $(a, \mi{ot}, O')$ from $b_{\mi{div}}$
+        \ElsIf{$O \subseteq \mi{dom}(b_{\mi{obj}})$}
+          \State $(b_{\mi{div}}, \_) \gets
+                 \mi{ins}(b_{\mi{div}}, k, \eta(\mi{obj}(s)))$
+        \EndIf
+      \EndIf
+      \State $(b_{\mi{rel}}, \_) \gets \mi{ins}(b_{\mi{rel}}, (a, \mi{ot}), F)$
+    \EndFor
+  \EndIf
+  \State \Return $(b_{\mi{obj}}, b_{\mi{arc}}, b_{\mi{start}}, b_{\mi{end}},
+                   b_{\mi{rel}}, b_{\mi{div}})$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Emitting a tree.}
+The function $\mi{emit}$ builds the DF\textsuperscript{2} graph of
+Definition~\ref{def:df2} from $\mi{dom}(b_{\mi{arc}})$,
+$\mi{dom}(b_{\mi{start}})$, $\mi{dom}(b_{\mi{end}})$, and the relations in
+$b_{\mi{rel}}$.
+It then applies an inductive miner to the graph and annotates each leaf with the
+relations of its activity.
+The miner is a parameter of the algorithm.
+Optionally, a start activity $(\mi{ot}, a)$ is only used if
+$b_{\mi{start}}[(\mi{ot}, a)] \ge f \cdot \sum_{a'}
+b_{\mi{start}}[(\mi{ot}, a')]$ for a threshold $f \in [0, 1]$, and likewise for
+end activities.
+This filters start and end activities that are too rare to be trusted yet, e.g.,
+because they stem from premature evictions.
+
+\paragraph{Coupled removal.}
+An eviction should propagate to entries that only wait for the next event of the
+evicted object, but not to entries that are evidence for the model.
+If $B_{\mi{obj}}$ evicts an object, $B_{\mi{arc}}$, $B_{\mi{start}}$, and
+$B_{\mi{rel}}$ therefore keep what the object contributed, and its last activity
+is counted in $B_{\mi{end}}$.
+The entries of $B_{\mi{div}}$ whose set contains the object, however, are
+deleted.
+This concerns only the sets in the keys: if a patient is evicted, the entry
+$(\mi{surgery}, \mi{doctor}, \{D_2\})$ has to stay, since $D_2$ together with
+another patient shows divergence.
+The following proposition shows that the deletion is safe.
+
+\begin{proposition}
+\label{prop:coupling}
+Let $b_{\mi{div}}$ be the content of $B_{\mi{div}}$ after item $s_i$, let
+$(a, \mi{ot}, O) \in \mi{dom}(b_{\mi{div}})$, and let $o \in O$ be an object that
+occurs in no item $s_j$ with $j > i$.
+If $B_{\mi{div}}$ evicts nothing after $s_i$, then deleting
+$(a, \mi{ot}, O)$ after $s_i$ changes no later model.
+\end{proposition}
+
+\begin{proof}
+After $s_i$, the value of $(a, \mi{ot}, O)$ is only read while processing an
+event item $s_j$ of $a$ with $\mi{obj}_{\mi{ot}}(s_j) = O$.
+Since $o \in O$ occurs in no such item, the value is never read, and the key is
+not inserted again.
+As $B_{\mi{div}}$ evicts nothing, the deletion does not affect its other entries,
+and $\mi{emit}$ does not read $B_{\mi{div}}$.
+\end{proof}
+
+If the eviction of $o$ is not premature, $o$ occurs in no later item, so the
+coupled removal does not change the model.
+If $B_{\mi{div}}$ evicts entries, the removal makes room for entries that can
+still show divergence.
