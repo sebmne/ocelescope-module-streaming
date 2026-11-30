@@ -212,9 +212,9 @@ that exceeds its estimated lifetime the most.
 
 \begin{definition}[Lifecycle Heuristic]
 \label{def:lifecycle}
-Let $T_{\mi{int}}, T_{\max}, c_{\mi{hist}} \in \mathbb{N}$ with
-$T_{\mi{int}} < T_{\max}$ and $c_{\mi{hist}} \ge 1$, let $z > 0$, and let $c$ be
-the capacity of a buffer whose values are pairs $(\mi{ot}, a)$ of an object type
+Let $\rho \in (0, 1]$, let $c_{\mi{hist}} \in \mathbb{N}$ with
+$c_{\mi{hist}} \ge 1$, and let $c$ be the capacity of
+a buffer whose values are pairs $(\mi{ot}, a)$ of an object type
 and a last activity.
 The lifecycle heuristic is $H_{\mi{LC}} = (\la P_{\mi{last}}, P_{\mi{hist}} \ra,
 h, u)$ with the private buffers $P_{\mi{last}} = (K, \mathbb{N}, c, H_{\mi{RR}})$
@@ -234,35 +234,33 @@ with ties broken by the fixed order on the keys.
 Let $n = \sum_{a' \in \Uact} p_{\mi{hist}}[(\mi{ot}, a')]$ be the number of
 evicted objects of type $\mi{ot}$ in the histogram, of which
 $n_a = p_{\mi{hist}}[(\mi{ot}, a)]$ were evicted with last activity $a$.
-The expected lifetime $\mi{life}(\mi{ot}, a) \in [T_{\mi{int}} + 1, T_{\max}]$
-is the delay after which~\cite{Muehlmeyer2026} evict an object of type
-$\mi{ot}$ with last activity $a$:
+The expected lifetime $\mi{life}(\mi{ot}, a) \in (\rho, 1]$ is
 \[
-  \mi{life}(\mi{ot}, a) =
-  \begin{cases}
-    T_{\max} & \text{if } \kappa = 0,\\
-    T_{\mi{int}} + 1 & \text{if } \kappa \ge 0.9999,\\
-    T_{\mi{int}} + \bigl\lceil (T_{\max} - T_{\mi{int}}) \cdot
-      0.95^{\kappa / (1 - \kappa)} \bigr\rceil & \text{otherwise,}
-  \end{cases}
+  \mi{life}(\mi{ot}, a) = \rho + (1 - \rho) \cdot 0.95^{\kappa / (1 - \kappa)},
 \]
-where $\kappa$ is the lower bound of the Beta-binomial credible interval that
-$a$ ends a lifecycle of type $\mi{ot}$,
+where $\kappa$ is the lower bound of the Beta-binomial credible interval
+of~\cite{Muehlmeyer2026} that $a$ ends a lifecycle of type $\mi{ot}$,
 \[
-  \kappa = \max\left(0,\ \frac{n_a + 1}{n + 2} - z \cdot
+  \kappa = \max\left(0,\ \frac{n_a + 1}{n + 2} -
   \sqrt{\frac{(n_a + 1)(n - n_a + 1)}{(n + 2)^2 (n + 3)}}\right).
 \]
 \end{definition}
 
 The expected lifetime is short if $a$ often ends lifecycles of type
 $\mi{ot}$.
-A ratio above~$1$ means that an object has been inactive for longer than
-expected, and such objects are evicted first.
+The parameter $\rho$ is the lifetime after an activity that is sure to end a
+lifecycle, relative to an activity that never does.
+For $\rho = 1$, the last activity does not matter, and the heuristic is LRU.
+M\"uhlmeyer et al.~\cite{Muehlmeyer2026} measure lifetimes in items, between two
+thresholds $T_{\mi{hint}}$ and $T_{\max}$.
+Up to rounding, their lifetime is $T_{\max} \cdot \mi{life}(\mi{ot}, a)$ with
+$\rho = T_{\mi{hint}} / T_{\max}$.
+Since the selection only compares lifetimes with each other, the factor
+$T_{\max}$ does not affect it.
 In contrast to~\cite{Muehlmeyer2026}, nothing is evicted before a buffer is
 full, and the histogram has a fixed capacity, so the memory stays bounded.
 If the capacity covers all pairs of object types and activities, the histogram
 counts all evictions, including premature ones.
-We use $z = 1$ as in~\cite{Muehlmeyer2026}.
 
 \subsection{Streaming Algorithms}
 \label{sec:framework:algorithms}
@@ -446,14 +444,14 @@ contributes the same arc.
 The count of $o_2$ for the end activity $\mi{place}$ is never removed, but
 $o_3$ currently ends with $\mi{place}$ as well.
 
-The lifecycle heuristic with $T_{\mi{int}} = 200$, $T_{\max} = 2000$, and
-$c_{\mi{hist}} = 10$ behaves differently.
+The lifecycle heuristic with $\rho = 0.1$ and $c_{\mi{hist}} = 10$ behaves
+differently.
 At $s_7$, its histogram is still empty, so all objects have the same expected
-lifetime $1976$, and it evicts $o_2$ like LRU.
+lifetime $0.988$, and it evicts $o_2$ like LRU.
 This eviction records $\mi{place}$ as an end activity of orders, which lowers
 the confidence that $\mi{ship}$ ends an order.
-The expected lifetime of $o_1$ therefore rises to $1991$, while $i_1$ keeps
-$1976$.
+The expected lifetime of $o_1$ therefore rises to $0.995$, while $i_1$ keeps
+$0.988$.
 Both were last inserted at position~$5$, so $i_1$ has the larger ratio and is
 evicted instead of $o_1$.
 At $s_8$, the heuristic evicts $o_1$.

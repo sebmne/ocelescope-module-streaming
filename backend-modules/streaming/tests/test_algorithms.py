@@ -62,7 +62,7 @@ def test_df_bounded_run_of_the_paper() -> None:
 
 
 def test_df_with_lifecycle_yields_the_same_model() -> None:
-    lifecycle = HeuristicConfig(name="lifecycle", params={"t_int": 200, "t_max": 2000, "c_hist": 10})
+    lifecycle = HeuristicConfig(name="lifecycle", params={"end_lifetime": 0.1, "c_hist": 10})
     buffers = {"obj": BufferConfig(capacity=4, heuristic=lifecycle), "arc": lru(10), "start": lru(10), "end": lru(10)}
     lru_model = run(DirectlyFollows({**buffers, "obj": lru(4)}), running_example())
     assert ocdfg_elements(run(DirectlyFollows(buffers), running_example())) == ocdfg_elements(lru_model)

@@ -5,9 +5,13 @@ object that exceeds its expected lifetime the most:
 
     h(b, (p_last, p_hist), i) = argmax_{o in dom(b)} (i - p_last(o)) / life(b(o)),
 
-with ties broken by the fixed order on the keys. The expected lifetime life(ot, a) in
-[T_int + 1, T_max] follows Mühlmeyer et al.: it is short if a often ends lifecycles of type ot,
-judged by the histogram p_hist of the values of evicted objects.
+with ties broken by the fixed order on the keys. The expected lifetime life(ot, a) in (rho, 1]
+follows Mühlmeyer et al.: it is short if a often ends lifecycles of type ot, judged by the
+histogram p_hist of the values of evicted objects.
+
+Mühlmeyer et al. measure lifetimes in items, between T_hint and T_max. Here lifetimes are only
+compared with each other, so scaling both does not change which object is evicted, and only the
+ratio rho = T_hint / T_max remains.
 
 Private buffers: p_last holds the position of the last insertion of each object, with the
 capacity of the served buffer; p_hist is a `Buffer` (U_type x U_act -> N) with capacity c_hist and
@@ -19,7 +23,7 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from ocelescope_module_streaming.framework import (
     Buffer,
@@ -37,34 +41,35 @@ from ocelescope_module_streaming.heuristics.cache import LFU
 class LifecycleParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    t_int: int = Field(
-        default=200, ge=0, title="T_int", description="Inactivity (in items) an object can have in any case."
+    end_lifetime: float = Field(
+        default=0.1,
+        gt=0,
+        le=1,
+        title="End lifetime ρ",
+        description=(
+            "How long an object is kept after an activity that is sure to end its lifecycle, compared with an "
+            "activity that never does. 0.1: a tenth as long. 1: equally long, so the last activity does not "
+            "matter, as in LRU."
+        ),
     )
-    t_max: int = Field(default=2000, ge=1, title="T_max", description="The longest expected lifetime (in items).")
     c_hist: int = Field(default=100, ge=1, title="c_hist", description="Capacity of the end-activity histogram.")
-    z: float = Field(default=1.0, gt=0, title="z", description="Width of the credible interval.")
-
-    @model_validator(mode="after")
-    def _ordered(self) -> "LifecycleParams":
-        if self.t_int >= self.t_max:
-            raise ValueError("T_int must be smaller than T_max")
-        return self
 
 
-def expected_lifetime(n_a: int, n: int, params: LifecycleParams) -> int:
-    """life(ot, a), given n completed lifecycles of type ot, of which n_a end with a.
+Z = 1.0
+"""The width of the credible interval, in standard deviations, as in Mühlmeyer et al."""
+
+
+def expected_lifetime(n_a: int, n: int, end_lifetime: float) -> float:
+    """life(ot, a), given n evicted objects of type ot, of which n_a had the last activity a.
 
     The confidence kappa is the lower bound of the Beta-binomial credible interval of Mühlmeyer
-    et al. that a ends a lifecycle of type ot.
+    et al. that a ends a lifecycle of type ot. The lifetime is 1 for kappa = 0 and approaches
+    `end_lifetime` (rho) as kappa approaches 1.
     """
     pi = (n_a + 1) / (n + 2)
     variance = (n_a + 1) * (n - n_a + 1) / ((n + 2) ** 2 * (n + 3))
-    kappa = max(0.0, pi - params.z * math.sqrt(variance))
-    if kappa == 0:
-        return params.t_max
-    if kappa >= 0.9999:
-        return params.t_int + 1
-    return params.t_int + math.ceil((params.t_max - params.t_int) * 0.95 ** (kappa / (1 - kappa)))
+    kappa = max(0.0, pi - Z * math.sqrt(variance))
+    return end_lifetime + (1 - end_lifetime) * 0.95 ** (kappa / (1 - kappa))
 
 
 def lifecycle_pair(value: Any) -> tuple[str, str]:
@@ -123,16 +128,16 @@ class Lifecycle(Heuristic[Any, Any]):
         # learns from evictions, ignores it.
         self.last.remove(key)
 
-    def life(self, object_type: str, activity: str) -> int:
+    def life(self, object_type: str, activity: str) -> float:
         """life(ot, a) for the current histogram p_hist."""
         n = sum(count for (ot, _), count in self.histogram.items() if ot == object_type)
-        return expected_lifetime(self.histogram.get((object_type, activity), 0), n, self.lifecycle_params)
+        return expected_lifetime(self.histogram.get((object_type, activity), 0), n, self.lifecycle_params.end_lifetime)
 
     def select(self, content: Mapping[Any, Any], position: int) -> Any:
         totals: dict[str, int] = {}
         for (object_type, _), count in self.histogram.items():
             totals[object_type] = totals.get(object_type, 0) + count
-        lifetimes: dict[tuple[str, str], int] = {}
+        lifetimes: dict[tuple[str, str], float] = {}
         best: list[Any] = []
         best_score = -1.0
         for key, value in content.items():
@@ -140,7 +145,9 @@ class Lifecycle(Heuristic[Any, Any]):
             life = lifetimes.get(pair)
             if life is None:
                 n_a = self.histogram.get(pair, 0)
-                life = lifetimes[pair] = expected_lifetime(n_a, totals.get(pair[0], 0), self.lifecycle_params)
+                life = lifetimes[pair] = expected_lifetime(
+                    n_a, totals.get(pair[0], 0), self.lifecycle_params.end_lifetime
+                )
             score = (position - self.last[key]) / life
             if score > best_score:
                 best, best_score = [key], score

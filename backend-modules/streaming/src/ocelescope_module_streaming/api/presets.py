@@ -8,7 +8,7 @@ def _buffer(capacity: int, heuristic: str = "fifo", **params: object) -> BufferC
     return BufferConfig(capacity=capacity, heuristic=HeuristicConfig(name=heuristic, params=dict(params)))
 
 
-LIFECYCLE = {"t_int": 200, "t_max": 2000, "c_hist": 100}
+LIFECYCLE = {"end_lifetime": 0.1, "c_hist": 100}
 
 _OCPT_BUFFERS = {
     "arc": _buffer(1000, "lru"),
