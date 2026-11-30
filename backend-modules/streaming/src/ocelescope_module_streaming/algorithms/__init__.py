@@ -14,7 +14,7 @@ from ocelescope_module_streaming.algorithms.liss_totem import (
     build_totem,
     temporal_relations,
 )
-from ocelescope_module_streaming.algorithms.ocpt import OnlineOCPT
+from ocelescope_module_streaming.algorithms.ocpt import OCPTParams, OnlineOCPT
 
 __all__ = [
     "ArcRow",
@@ -25,6 +25,7 @@ __all__ = [
     "LissOCDFG",
     "LissTotem",
     "LogCardinalityRow",
+    "OCPTParams",
     "ObjectEntry",
     "ObjectState",
     "OnlineOCPT",

@@ -9,18 +9,36 @@ has the same objects S of type ot as an earlier one, but other objects in total,
 for ot. An entry is inserted only if all objects of S are in B_obj, so a set has at most as many
 objects as B_obj has entries. Object sets are keys as sorted tuples; only h(O) is a hash.
 
+Coupled removal (optional): if B_obj evicts an object, all entries of B_div whose set S contains it
+are deleted. Such an entry is only read again by an event with exactly the objects S, so unless the
+object returns, i.e. unless its eviction was premature, deleting the entry changes nothing. The
+other buffers keep what the object contributed, and evictions from B_div cause no deletions.
+
 The model is the process tree mined from the DF² graph, with the relations at its leaves.
 """
 
 from collections.abc import Sequence
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from ocelescope_module_streaming.algorithms.directly_follows_prime import DF_PRIME_BUFFERS, upd_df_prime
-from ocelescope_module_streaming.framework import BufferSpec, StreamingAlgorithm, register_algorithm
+from ocelescope_module_streaming.framework import BufferSpec, CoupledRemoval, StreamingAlgorithm, register_algorithm
 from ocelescope_module_streaming.mining import build_ocpt
 from ocelescope_module_streaming.models import OCPT, ActivityType, DF2Graph, Relations
 from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, TypedObject, tobj
 
 CON, DIV, DEF = "con", "div", "def"
+
+
+class OCPTParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    coupled_removal: bool = Field(
+        default=True,
+        title="Coupled removal",
+        description="When B_obj evicts an object, delete the entries of B_div whose object set contains it.",
+    )
 
 
 @register_algorithm
@@ -33,6 +51,7 @@ class OnlineOCPT(StreamingAlgorithm[OCPT]):
     )
     model_label = "OCPT"
     stream = StreamOptions(events=True, o2o_updates=False, attribute_updates=False)
+    Params = OCPTParams
     buffer_specs = (
         *DF_PRIME_BUFFERS,
         BufferSpec(
@@ -55,11 +74,28 @@ class OnlineOCPT(StreamingAlgorithm[OCPT]):
         ),
     )
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        assert isinstance(self.params, OCPTParams)
+        self.coupling: CoupledRemoval | None = None
+        if self.params.coupled_removal:
+            self.coupling = CoupledRemoval(
+                {
+                    "obj": (self.buffers["obj"], lambda o, _: (o,)),
+                    "div": (self.buffers["div"], lambda key, _: key[2]),
+                }
+            )
+
     def upd(self, item: StreamItem) -> None:
         if not isinstance(item.x, Event):
             return
         activity, objects = item.x.activity, tobj(item)
-        upd_df_prime(self.buffers, activity, objects)
+        evicted = upd_df_prime(self.buffers, activity, objects)
+        if self.coupling is not None:
+            # Only evictions from B_obj are reported, so nothing is deleted from B_obj.
+            for o in evicted:
+                self.coupling.evicted("obj", (o, None))
+            self.coupling.sync()
         self._upd_relations(activity, objects)
 
     def _upd_relations(self, activity: str, objects: Sequence[TypedObject]) -> None:

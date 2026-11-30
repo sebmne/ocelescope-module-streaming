@@ -1,11 +1,12 @@
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from ocelescope import OCEL
 from support import ITEM, LOG_PATH, ORDER, random_stream, running_example
 
 from ocelescope_module_streaming.algorithms import OnlineOCPT
-from ocelescope_module_streaming.framework import BufferConfig, HeuristicConfig, Run, run
+from ocelescope_module_streaming.framework import BufferConfig, BufferMonitor, HeuristicConfig, Run, run
 from ocelescope_module_streaming.offline import offline_df2, offline_ocpt
 from ocelescope_module_streaming.stream import O2OUpdate, StreamItem, event
 from ocelescope_module_streaming.stream.ocel import ocel_stream
@@ -25,9 +26,10 @@ def lru(capacity: int) -> BufferConfig:
     return BufferConfig(capacity=capacity, heuristic=HeuristicConfig(name="lru"))
 
 
-def bounded(obj: int, div: int = 1000) -> OnlineOCPT:
+def bounded(obj: int, div: int = 1000, **params: Any) -> OnlineOCPT:
     """A_ocpt with LRU everywhere, where only B_obj and B_div can become full."""
-    return OnlineOCPT({**{spec.name: lru(1000) for spec in OnlineOCPT.buffer_specs}, "obj": lru(obj), "div": lru(div)})
+    buffers = {**{spec.name: lru(1000) for spec in OnlineOCPT.buffer_specs}, "obj": lru(obj), "div": lru(div)}
+    return OnlineOCPT(buffers, params)
 
 
 def index(algorithm: OnlineOCPT, activity: str, object_type: str) -> set[tuple[str, ...]]:
@@ -160,3 +162,68 @@ def test_every_capacity_yields_a_tree(capacity: int) -> None:
             graph = algorithm.graph()
             assert {a for edge in graph.edges for a in edge} | graph.starts | graph.ends <= graph.activities
             current.model()
+
+
+# Coupled removal
+
+
+@pytest.mark.parametrize("coupled", [True, False])
+def test_evicting_an_object_deletes_every_set_that_contains_it(coupled: bool) -> None:
+    algorithm = bounded(obj=3, coupled_removal=coupled)
+    current = Run(algorithm)
+    for item in surgery(("D2", "D5", "PatA"), ("D5", "PatB")):
+        current.step(item)
+    assert index(algorithm, "surgery", DOCTOR) == ({("D5",)} if coupled else {("D2", "D5"), ("D5",)})
+    # Inserting PatB has evicted D2, which is as old as PatA but precedes it in the order.
+    assert set(algorithm.buffers["obj"].keys()) == {"D5", "PatA", "PatB"}
+
+
+def test_evicting_another_object_of_the_event_keeps_the_entry() -> None:
+    # PatB is evicted by PatC, but {D2} stays: D2 with PatC is the divergence to be found.
+    algorithm = bounded(obj=2)
+    run(algorithm, surgery(("D2", "PatB"), ("D2", "PatC")))
+    assert set(algorithm.buffers["obj"].keys()) == {"D2", "PatC"}
+    assert algorithm.relations().div == {("surgery", DOCTOR)}
+
+
+def test_the_other_buffers_keep_what_an_evicted_object_contributed() -> None:
+    coupled, uncoupled = bounded(obj=4), bounded(obj=4, coupled_removal=False)
+    run(coupled, running_example())
+    run(uncoupled, running_example())
+    for name in ("obj", "arc", "start", "end", "rel"):
+        assert coupled.buffers[name].content == uncoupled.buffers[name].content
+
+
+def test_evictions_from_the_divergence_index_delete_nothing() -> None:
+    algorithm = bounded(obj=10, div=1)
+    run(algorithm, surgery(("D1", "PatA"), ("D2", "PatB")))
+    assert len(algorithm.buffers["div"]) == 1
+    assert set(algorithm.buffers["obj"].keys()) == {"D1", "D2", "PatA", "PatB"}
+
+
+@pytest.mark.parametrize("capacity", [1, 2, 4, 8])
+def test_the_index_only_refers_to_buffered_objects(capacity: int) -> None:
+    for seed in range(10):
+        algorithm = bounded(obj=capacity)
+        current = Run(algorithm)
+        for item in random_stream(seed):
+            current.step(item)
+            referenced = {o for _, _, objects in algorithm.buffers["div"].keys() for o in objects}
+            assert referenced <= set(algorithm.buffers["obj"].keys())
+
+
+def test_without_premature_evictions_coupled_removal_does_not_change_the_model() -> None:
+    compared = 0
+    for seed in range(60):
+        for capacity in (5, 6, 7, 8):
+            coupled, uncoupled = bounded(obj=capacity), bounded(obj=capacity, coupled_removal=False)
+            monitor = BufferMonitor(coupled)
+            stream = random_stream(seed)
+            run(coupled, stream)
+            run(uncoupled, stream)
+            stats = monitor.stats["obj"]
+            if stats.evictions and not stats.premature:
+                compared += 1
+                assert coupled.relations() == uncoupled.relations()
+                assert coupled.graph() == uncoupled.graph()
+    assert compared >= 20
