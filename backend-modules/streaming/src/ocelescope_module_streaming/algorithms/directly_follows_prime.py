@@ -19,7 +19,7 @@ from ocelescope_module_streaming.framework import (
 from ocelescope_module_streaming.models import DFG, build_ocdfg
 from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, TypedObject, tobj
 
-DF_PRIME_BUFFERS = (
+BUFFERS = (
     *(spec for spec in DirectlyFollows.buffer_specs if spec.name in ("obj", "arc", "start")),
     BufferSpec(
         "end",
@@ -31,20 +31,11 @@ DF_PRIME_BUFFERS = (
         holds_model=True,
     ),
 )
-"""The buffers of A_df', which A_ocpt uses as well."""
-
-DF_PRIME_COUPLINGS = (CouplingSpec("obj", "end", "count the last activity of o"),)
 
 
-def upd_df_prime(buffers: Mapping[str, Buffer], activity: str, objects: Sequence[TypedObject]) -> list[str]:
-    """The function upd of A_df', for an event with the given activity and objects.
-
-    Returns:
-        The objects that were evicted from B_obj. An object of the event can be among them, if it
-        does not fit into B_obj together with the others.
-    """
+def upd_df_prime(buffers: Mapping[str, Buffer], activity: str, objects: Sequence[TypedObject]) -> None:
+    """The function upd of A_df', for an event with the given activity and objects."""
     b_obj, b_arc, b_start, b_end = (buffers[name] for name in ("obj", "arc", "start", "end"))
-    evicted: list[str] = []
     # Buffered objects first (a stable sort), so that their entries are the most recent ones when
     # new objects are inserted.
     for o in sorted(objects, key=lambda o: o.id not in b_obj):
@@ -54,10 +45,8 @@ def upd_df_prime(buffers: Mapping[str, Buffer], activity: str, objects: Sequence
             inc(b_start, (o.type, activity))
         entry = b_obj.ins(o.id, ObjectEntry(o.type, activity))
         if entry is not None:
-            evicted_object, last = entry
+            _, last = entry
             inc(b_end, (last.object_type, last.activity))
-            evicted.append(evicted_object)
-    return evicted
 
 
 @register_algorithm
@@ -70,8 +59,8 @@ class DirectlyFollowsPrime(StreamingAlgorithm[DFG]):
     )
     model_label = "OC-DFG"
     stream = StreamOptions(events=True, o2o_updates=False, attribute_updates=False)
-    buffer_specs = DF_PRIME_BUFFERS
-    couplings = DF_PRIME_COUPLINGS
+    buffer_specs = BUFFERS
+    couplings = (CouplingSpec("obj", "end", "count the last activity of o"),)
 
     def upd(self, item: StreamItem) -> None:
         if isinstance(item.x, Event):

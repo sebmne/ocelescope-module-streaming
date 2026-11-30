@@ -38,18 +38,13 @@ def index(algorithm: OnlineOCPT, activity: str, object_type: str) -> set[tuple[s
 
 
 def assert_equals_offline(algorithm: OnlineOCPT, prefix: list[StreamItem]) -> None:
-    """Everything but the end activities equals the offline miner's; there are none without evictions."""
+    """The buffers, the relations and the DF² graph equal those of the offline miner."""
     offline = offline_df2(prefix)
     assert set(algorithm.buffers["arc"].keys()) == offline.arcs
     assert set(algorithm.buffers["start"].keys()) == offline.starts
     assert algorithm.relations() == offline.relations
-    graph = algorithm.graph()
-    assert graph.activities == offline.graph().activities
-    assert graph.edges == offline.graph().edges
-    assert graph.starts == offline.graph().starts
-    assert graph.ends == frozenset() and len(algorithm.buffers["end"]) == 0
-    last_activities = {(entry.object_type, entry.activity) for entry in algorithm.buffers["obj"].values()}
-    assert last_activities == offline.ends
+    assert set(algorithm.buffers["end"].keys()) == offline.ends
+    assert algorithm.graph() == offline.graph()
 
 
 # Equality with the offline miner
@@ -82,13 +77,24 @@ def test_the_unbounded_run_equals_the_offline_miner_on_prefixes_of_the_log(log: 
             assert_equals_offline(algorithm, log[:position])
 
 
-def test_the_tree_is_mined_from_the_graph_without_end_activities(log: list[StreamItem]) -> None:
-    ocpt = run(OnlineOCPT(unbounded=True), log)
-    offline = offline_ocpt(log)
-    leaves, expected = (
-        {leaf.activity: leaf for leaf in tree.root.leaves() if leaf.activity} for tree in (ocpt, offline)
-    )
-    assert leaves == expected  # the same activities with the same annotations
+def test_the_unbounded_run_yields_the_offline_tree(log: list[StreamItem]) -> None:
+    assert run(OnlineOCPT(unbounded=True), log) == offline_ocpt(log)
+
+
+@pytest.mark.parametrize("coupled", [True, False])
+def test_without_premature_evictions_the_bounded_run_equals_the_offline_miner(coupled: bool) -> None:
+    compared = 0
+    for seed in range(60):
+        for capacity in (5, 6, 7, 8):
+            algorithm = bounded(obj=capacity, coupled_removal=coupled)
+            monitor = BufferMonitor(algorithm)
+            stream = random_stream(seed)
+            run(algorithm, stream)
+            stats = monitor.stats["obj"]
+            if stats.evictions and not stats.premature:
+                compared += 1
+                assert_equals_offline(algorithm, stream)
+    assert compared >= 20
 
 
 def test_items_other_than_events_and_events_without_objects_are_ignored() -> None:
@@ -248,7 +254,7 @@ def test_rare_starts_are_filtered(min_share: float, starts: set[str]) -> None:
 
 
 def test_rare_ends_are_filtered() -> None:
-    # All objects but the last are evicted, so "a" ends nine lifecycles and "b" one.
+    # "a" ends nine lifecycles, "b" and "c" one each. All objects but the last are evicted.
     algorithm = bounded(obj=1, min_share=0.2)
     run(algorithm, orders(*"aaaaaaaaabc"))
     assert algorithm.graph().ends == {"a"}

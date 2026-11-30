@@ -100,11 +100,10 @@ def test_a_missing_tool_is_reported(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 # Online vs. offline
 
 
-def test_the_unbounded_run_differs_from_offline_only_in_the_ends() -> None:
+def test_the_unbounded_run_equals_offline() -> None:
     comparison = compare_online(OnlineOCPT(unbounded=True), random_stream(1), footprints=False)
-    for name, score in comparison.scores.items():
-        assert score.extra == 0
-        assert (score.missing > 0) == (name == "ends")
+    for score in comparison.scores.values():
+        assert score.extra == score.missing == 0
     assert comparison.footprint is None
 
 
@@ -125,10 +124,7 @@ def test_the_peak_number_of_object_references() -> None:
 @needs_tool
 def test_online_and_offline_trees_are_compared() -> None:
     comparison = compare_online(OnlineOCPT(unbounded=True), running_example())
-    # Without end activities the miner finds fewer skips, so the online tree allows less.
-    assert comparison.footprint is not None
-    assert comparison.footprint.control_precision == comparison.footprint.multiplicity_precision == 1
-    assert comparison.footprint.control_fitness < 1
+    assert comparison.footprint == Footprint(1, 1, 1, 1)
 
 
 def test_the_command_line(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

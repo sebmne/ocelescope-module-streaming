@@ -55,8 +55,8 @@ def compare_online(
 ) -> Comparison:
     """Runs the algorithm on the stream and compares the final model with the offline one.
 
-    Offline, the last activity of every object is an end activity, also of objects that are not
-    finished or never evicted. A_ocpt does not count these, so the recall of the ends is low.
+    Both count the last activity of every object as an end activity, also of objects that are not
+    finished.
 
     Args:
         algorithm: The algorithm, with empty buffers.

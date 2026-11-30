@@ -78,7 +78,6 @@ def test_couplings_refer_to_buffers_and_parameters(client: TestClient, key: str)
 def test_couplings_of_a_ocpt(client: TestClient) -> None:
     algorithm = next(a for a in client.get("/catalog").json()["algorithms"] if a["key"] == "ocpt")
     assert [(c["source"], c["target"], c["param"]) for c in algorithm["couplings"]] == [
-        ("obj", "end", None),
         ("obj", "div", "coupled_removal"),
     ]
 

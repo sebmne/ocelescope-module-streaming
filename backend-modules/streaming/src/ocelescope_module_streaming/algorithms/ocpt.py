@@ -1,6 +1,6 @@
 """The streaming OCPT algorithm A_ocpt (issue #5), after Mühlmeyer et al. (BPMW 2026).
 
-It extends A_df' by two buffers:
+It extends A_df by two buffers:
     rel  (a, ot) -> the properties of a and ot, a subset of {con, div, def}
     div  (a, ot, S) -> h(O), for an event of a with objects O whose objects of type ot are S
 
@@ -25,11 +25,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ocelescope_module_streaming.algorithms.directly_follows_prime import (
-    DF_PRIME_BUFFERS,
-    DF_PRIME_COUPLINGS,
-    upd_df_prime,
-)
+from ocelescope_module_streaming.algorithms.directly_follows import DirectlyFollows, upd_df
 from ocelescope_module_streaming.framework import (
     BufferSpec,
     CoupledRemoval,
@@ -74,18 +70,15 @@ class OnlineOCPT(StreamingAlgorithm[OCPT]):
     key = "ocpt"
     label = "OCPT (A_ocpt)"
     description = (
-        "Object-centric process trees: A_df' finds the directly-follows arcs, and two more buffers find convergence, "
+        "Object-centric process trees: A_df finds the directly-follows arcs, and two more buffers find convergence, "
         "divergence and deficiency. The tree is mined from the divergence-free directly-follows graph."
     )
     model_label = "OCPT"
     stream = StreamOptions(events=True, o2o_updates=False, attribute_updates=False)
     Params = OCPTParams
-    couplings = (
-        *DF_PRIME_COUPLINGS,
-        CouplingSpec("obj", "div", "delete the entries containing o", param="coupled_removal"),
-    )
+    couplings = (CouplingSpec("obj", "div", "delete the entries containing o", param="coupled_removal"),)
     buffer_specs = (
-        *DF_PRIME_BUFFERS,
+        *DirectlyFollows.buffer_specs,
         BufferSpec(
             "rel",
             "B_rel",
@@ -123,7 +116,7 @@ class OnlineOCPT(StreamingAlgorithm[OCPT]):
         if not isinstance(item.x, Event):
             return
         activity, objects = item.x.activity, tobj(item)
-        evicted = upd_df_prime(self.buffers, activity, objects)
+        evicted = upd_df(self.buffers, activity, objects)
         if self.coupling is not None:
             # Only evictions from B_obj are reported, so nothing is deleted from B_obj.
             for o in evicted:
