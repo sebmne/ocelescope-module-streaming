@@ -4,8 +4,7 @@ from collections.abc import Iterator
 from typing import Literal
 
 from ocelescope import Resource
-from ocelescope.visualization.default.graph import ORDERED_TREE_LAYOUT, EdgeStyle, Graph, GraphEdge, GraphNode
-from ocelescope.visualization.util.color import generate_color_map
+from ocelescope.visualization.default.graph import ORDERED_TREE_LAYOUT, Graph, GraphEdge, GraphNode
 from pydantic import BaseModel, Field, model_validator
 
 NodeKind = Literal["sequence", "choice", "concurrency", "loop", "activity", "tau"]
@@ -65,40 +64,52 @@ class OCPT(Resource):
     root: OCPTNode
 
     def visualize(self) -> Graph:
-        """Draws the tree from top to bottom. Below each activity leaf, dashed lines lead to its
-        related object types, with the properties div, con and def they have for this activity."""
+        """Draws the tree from top to bottom. Each activity leaf lists its related object types, with
+        the properties div, con and def they have for this activity."""
         nodes: list[GraphNode] = []
         edges: list[GraphEdge] = []
-        colors = generate_color_map(sorted({ot for leaf in self.root.leaves() for ot in leaf.rel}))
 
         def draw(node: OCPTNode) -> GraphNode:
-            drawn = _box(node.activity) if node.activity is not None else _circle(SYMBOLS[node.kind])
+            drawn = _draw_leaf(node) if node.kind == "activity" else _draw_symbol(node)
             nodes.append(drawn)
             for child in node.children:
                 edges.append(GraphEdge(source=drawn.id, target=draw(child).id))
-            above = drawn
-            for object_type in node.rel:
-                below = _box(_type_label(node, object_type), colors[object_type])
-                nodes.append(below)
-                edges.append(GraphEdge(source=above.id, target=below.id, style=EdgeStyle(dashed=True)))
-                above = below
             return drawn
 
         draw(self.root)
         return Graph(nodes=nodes, edges=edges, layout_config=ORDERED_TREE_LAYOUT)
 
 
-def _type_label(leaf: OCPTNode, object_type: str) -> str:
+def _draw_symbol(node: OCPTNode) -> GraphNode:
+    return GraphNode(
+        label=SYMBOLS[node.kind], shape="circle", width=36, height=36, color="#ffffff", border_color="#000000"
+    )
+
+
+def _draw_leaf(leaf: OCPTNode) -> GraphNode:
+    lines = [leaf.activity or "", *(_type_line(leaf, object_type) for object_type in leaf.rel)]
+    length = max(map(len, lines))
+    return GraphNode(
+        label=" ".join(_unbreakable(line, length) for line in lines),
+        shape="rectangle",
+        width=10 * length + 30,
+        height=17 * len(lines) + 12,
+        color="#ffffff",
+        border_color="#000000",
+    )
+
+
+def _type_line(leaf: OCPTNode, object_type: str) -> str:
     properties = (("div", leaf.div), ("con", leaf.con), ("def", leaf.deficient))
     marks = [mark for mark, types in properties if object_type in types]
-    return f"{object_type} ({', '.join(marks)})" if marks else object_type
+    return f"• {object_type} ({', '.join(marks)})" if marks else f"• {object_type}"
 
 
-def _circle(symbol: str) -> GraphNode:
-    return GraphNode(label=symbol, shape="circle", width=36, height=36, color="#ffffff", border_color="#000000")
+NO_BREAK_SPACE, FIGURE_SPACE = "\u00a0", "\u2007"
 
 
-def _box(label: str, color: str = "#ffffff") -> GraphNode:
-    return GraphNode(
-        label=label, shape="rectangle", width=9 * len(label) + 30, height=28, color=color, border_color="#000000"
-    )
+def _unbreakable(line: str, length: int) -> str:
+    """A line of a label, centered to the given length. The viewer ignores line breaks and wraps
+    labels at spaces instead. The line is therefore padded with figure spaces, at which it cannot
+    be wrapped and which are as wide as a digit, so that no two lines fit next to each other."""
+    return line.replace(" ", NO_BREAK_SPACE).center(length, FIGURE_SPACE)
