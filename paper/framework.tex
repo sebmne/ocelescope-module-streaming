@@ -299,8 +299,13 @@ buffers, deletes these entries in $\mi{upd}$ after an eviction.
 
 \begin{example}[Streaming Directly-Follows Algorithm]
 \label{ex:dfg}
-The algorithm $A_{\mi{df}}$ is the directly-follows part
-of~\cite{Muehlmeyer2026}.
+We define $A_{\mi{df}}$, a directly-follows algorithm with fixed-size buffers.
+It adapts the directly-follows tracking of M\"uhlmeyer et
+al.~\cite{Muehlmeyer2026} and, like Liss et al.~\cite{Liss2025}, uses
+fixed-size buffers.
+Unlike M\"uhlmeyer et al., it stores counts for end activities, so the end
+activities of evicted objects remain available while their entries stay in
+$B_{\mi{end}}$.
 It has four buffers: $B_{\mi{obj}}$ maps each object to its type and last
 activity, $B_{\mi{arc}}$ counts arcs, $B_{\mi{start}}$ counts start activities,
 and $B_{\mi{end}}$ counts the objects ending with an activity.

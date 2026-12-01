@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from itertools import pairwise
 from typing import Any
 
 import pytest
@@ -7,8 +8,8 @@ from support import ITEM, LOG_PATH, ORDER, random_stream, running_example
 
 from ocelescope_module_streaming.algorithms import OnlineOCPT
 from ocelescope_module_streaming.framework import BufferConfig, BufferMonitor, HeuristicConfig, Run, run
-from ocelescope_module_streaming.offline import offline_df2, offline_ocpt
-from ocelescope_module_streaming.stream import O2OUpdate, StreamItem, event
+from ocelescope_module_streaming.offline_algorithms.df2 import offline_df2, offline_ocpt
+from ocelescope_module_streaming.stream import Event, O2OUpdate, StreamItem, event, tobj
 from ocelescope_module_streaming.stream.ocel import ocel_stream
 
 DOCTOR, PATIENT = "doctor", "patient"
@@ -37,14 +38,24 @@ def index(algorithm: OnlineOCPT, activity: str, object_type: str) -> set[tuple[s
     return {objects for a, ot, objects in algorithm.buffers["div"].keys() if (a, ot) == (activity, object_type)}
 
 
+def object_traces(stream: list[StreamItem]) -> list[tuple[str, list[str]]]:
+    """The object type and the activities of each object."""
+    traces: dict[tuple[str, str], list[str]] = {}
+    for item in stream:
+        if isinstance(item.x, Event):
+            for o in tobj(item):
+                traces.setdefault((o.type, o.id), []).append(item.x.activity)
+    return [(object_type, trace) for (object_type, _), trace in traces.items()]
+
+
 def assert_equals_offline(algorithm: OnlineOCPT, prefix: list[StreamItem]) -> None:
-    """The buffers, the relations and the DF² graph equal those of the offline miner."""
-    offline = offline_df2(prefix)
-    assert set(algorithm.buffers["arc"].keys()) == offline.arcs
-    assert set(algorithm.buffers["start"].keys()) == offline.starts
-    assert algorithm.relations() == offline.relations
-    assert set(algorithm.buffers["end"].keys()) == offline.ends
-    assert algorithm.graph() == offline.graph()
+    """The buffers equal the arcs, first and last activities of the object traces. The relations
+    and the DF² graph equal those of the offline miner."""
+    traces = object_traces(prefix)
+    assert set(algorithm.buffers["arc"].keys()) == {(a, b, ot) for ot, t in traces for a, b in pairwise(t)}
+    assert set(algorithm.buffers["start"].keys()) == {(ot, t[0]) for ot, t in traces}
+    assert set(algorithm.buffers["end"].keys()) == {(ot, t[-1]) for ot, t in traces}
+    assert (algorithm.graph(), algorithm.relations()) == offline_df2(prefix)
 
 
 # Equality with the offline miner

@@ -7,8 +7,7 @@ from ocelescope_module_streaming.algorithms import OnlineOCPT
 from ocelescope_module_streaming.evaluation.footprint import Footprint, compare_footprints
 from ocelescope_module_streaming.evaluation.scores import Score, compare_graphs, compare_relations
 from ocelescope_module_streaming.framework import BufferMonitor, BufferStats, Record, Run
-from ocelescope_module_streaming.mining import build_ocpt
-from ocelescope_module_streaming.offline import OfflineDF2, offline_df2
+from ocelescope_module_streaming.offline_algorithms.df2 import DF2Graph, Relations, build_ocpt, offline_df2
 from ocelescope_module_streaming.stream import StreamItem
 
 
@@ -50,30 +49,31 @@ class _ReferenceCounter:
 def compare_online(
     algorithm: OnlineOCPT,
     stream: Sequence[StreamItem],
-    offline: OfflineDF2 | None = None,
+    offline: tuple[DF2Graph, Relations] | None = None,
     footprints: bool = True,
 ) -> Comparison:
     """Runs the algorithm on the stream and compares the final model with the offline one.
 
-    Both count the last activity of every object as an end activity, also of objects that are not
-    finished.
+    Both use the first and last activities of all objects as start and end activities, also of
+    objects that are not finished. Without the count filter, they thus only differ because of
+    evictions and hash collisions.
 
     Args:
         algorithm: The algorithm, with empty buffers.
         stream: The whole stream.
-        offline: What the offline miner found in the stream, if it is known already.
+        offline: The result of `offline_df2` for the stream, if it is known already.
         footprints: Whether to compare the footprints of the trees, which needs the Rust tool.
     """
-    offline = offline or offline_df2(stream)
+    graph, relations = offline or offline_df2(stream)
     monitor, references = BufferMonitor(algorithm), _ReferenceCounter(algorithm)
     Run(algorithm).feed(stream)
     footprint = None
     if footprints:
-        footprint = compare_footprints(algorithm.emit(), build_ocpt(offline.graph(), offline.relations))
+        footprint = compare_footprints(algorithm.emit(), build_ocpt(graph, relations))
     return Comparison(
         scores={
-            **compare_graphs(algorithm.graph(), offline.graph()),
-            **compare_relations(algorithm.relations(), offline.relations),
+            **compare_graphs(algorithm.graph(), graph),
+            **compare_relations(algorithm.relations(), relations),
         },
         footprint=footprint,
         buffers={name: monitor.stats[name] for name in algorithm.buffers},

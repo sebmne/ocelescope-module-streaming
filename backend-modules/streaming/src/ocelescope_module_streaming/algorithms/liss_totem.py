@@ -38,7 +38,7 @@ from typing import Any, NamedTuple
 
 from pydantic import Field
 
-from ocelescope_module_streaming.algorithms.coupling import CouplingParams, synchronized
+from ocelescope_module_streaming.algorithms.helpers.liss_coupling import CouplingParams, synchronized
 from ocelescope_module_streaming.framework import BufferSpec, CoupledRemoval, StreamingAlgorithm, register_algorithm
 from ocelescope_module_streaming.models import (
     EVENT_CARDINALITIES,

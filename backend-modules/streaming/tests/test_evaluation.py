@@ -17,7 +17,7 @@ from ocelescope_module_streaming.evaluation.__main__ import main
 from ocelescope_module_streaming.evaluation.footprint import footprint_tool
 from ocelescope_module_streaming.framework import BufferConfig, Run
 from ocelescope_module_streaming.models import OCPT, OCPTNode
-from ocelescope_module_streaming.offline import offline_ocpt
+from ocelescope_module_streaming.offline_algorithms.df2 import offline_ocpt
 
 needs_tool = pytest.mark.skipif(not footprint_tool().exists(), reason="tools/footprint is not built")
 
@@ -102,6 +102,7 @@ def test_a_missing_tool_is_reported(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 
 def test_the_unbounded_run_equals_offline() -> None:
     comparison = compare_online(OnlineOCPT(unbounded=True), random_stream(1), footprints=False)
+    assert comparison.scores.keys() == {"edges", "starts", "ends", "rel", "con", "div", "def"}
     for score in comparison.scores.values():
         assert score.extra == score.missing == 0
     assert comparison.footprint is None

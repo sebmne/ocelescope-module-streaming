@@ -2,7 +2,7 @@
 ICPM 2024; Mühlmeyer et al., BPMW 2026).
 
 These are plain data. The offline miner and the streaming algorithm both produce them, each from
-its own definition, and `mining.build_ocpt` turns them into an object-centric process tree.
+its own definition, and `tree.build_ocpt` turns them into an object-centric process tree.
 """
 
 from dataclasses import dataclass

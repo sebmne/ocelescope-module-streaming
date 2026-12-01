@@ -3,9 +3,10 @@ from collections.abc import Iterable
 
 import pytest
 from ocelescope import OCEL
-from support import EXAMPLE_KEY_ORDER, ITEM, LOG_PATH, ORDER, running_example
+from ocelescope.resource.default.petri_net import ArcType
+from support import EXAMPLE_KEY_ORDER, ITEM, LOG_PATH, ORDER, random_stream, running_example
 
-from ocelescope_module_streaming.algorithms import DirectlyFollows, LissOCDFG, LissTotem
+from ocelescope_module_streaming.algorithms import DirectlyFollows, LissOCDFG, LissOCPN, LissTotem
 from ocelescope_module_streaming.framework import (
     ALGORITHMS,
     HEURISTICS,
@@ -15,7 +16,7 @@ from ocelescope_module_streaming.framework import (
     Run,
     run,
 )
-from ocelescope_module_streaming.models import Totem, ocdfg_elements
+from ocelescope_module_streaming.models import OCPetriNet, Totem, ocdfg_elements
 from ocelescope_module_streaming.stream import Event, O2OUpdate, StreamItem, event, tobj
 from ocelescope_module_streaming.stream.ocel import ocel_stream
 
@@ -39,7 +40,7 @@ def lru(capacity: int) -> BufferConfig:
 
 
 def test_algorithms_are_registered() -> None:
-    assert {"df", "liss_ocdfg", "liss_totem"} <= set(ALGORITHMS)
+    assert {"df", "liss_ocdfg", "liss_ocpn", "liss_totem", "ocpt"} <= set(ALGORITHMS)
     assert {"fifo", "lru", "lfu", "lfu_da", "random", "lifecycle"} <= set(HEURISTICS)
 
 
@@ -98,6 +99,154 @@ def test_unbounded_liss_ocdfg_has_the_offline_arcs_and_starts() -> None:
 def test_liss_arc_frequencies_are_bounded_by_the_arc_buffer() -> None:
     model = run(LissOCDFG({"arcs": BufferConfig(capacity=3)}), running_example())
     assert sum(e.count for e in model.edges if e.source is not None and e.target is not None) <= 3
+
+
+def orders(*activities: str) -> list[StreamItem]:
+    """The events of a single order."""
+    return [event(activity, [("o1", ORDER)], position) for position, activity in enumerate(activities, start=1)]
+
+
+def endpoints(stream: list[StreamItem], arc_rows: int | None = None) -> tuple[set[str], set[str]]:
+    """The start and end activities, if the arc buffer keeps the given number of rows."""
+    buffers = {} if arc_rows is None else {"arcs": BufferConfig(capacity=arc_rows)}
+    elements = ocdfg_elements(run(LissOCDFG(buffers), stream))
+    return {a for _, a in elements["starts"]}, {a for _, a in elements["ends"]}
+
+
+def test_liss_activities_without_incoming_arcs_are_starts() -> None:
+    # Only b -> c and c -> d are buffered, and the row of the first activity a is evicted.
+    assert endpoints(orders("a", "b", "c", "d"), arc_rows=2) == ({"b"}, {"d"})
+
+
+def test_liss_cycles_have_a_start_and_an_end() -> None:
+    # a starts, but the cycle of a and b is never left. Its most frequent activity is the end.
+    assert endpoints(orders("a", "b", "a", "b", "a")) == ({"a"}, {"a"})
+    assert endpoints(orders("a", "a")) == ({"a"}, {"a"})
+    # Without the row of the first activity, the cycle is not entered either. b is more frequent.
+    assert endpoints(orders("a", "b", "a", "b"), arc_rows=3) == ({"b"}, {"b"})
+
+
+def test_liss_cycles_that_are_entered_or_left_need_no_endpoint_there() -> None:
+    assert endpoints(orders("s", "a", "b", "a", "b", "e")) == ({"s"}, {"e"})
+
+
+def test_liss_cyclic_parts_without_a_cycle_through_all_activities_have_an_end() -> None:
+    # No simple cycle contains a, b and c, as a is visited in between.
+    assert endpoints(orders("s", "a", "b", "a", "c", "a")) == ({"s"}, {"a"})
+
+
+# OCPN of Liss et al.
+
+
+def connected(net: OCPetriNet) -> set[tuple[str, str, str]]:
+    """The triples (object type, a, b) of activities that are connected by a place."""
+    labels = {t.name: t.label for t in net.transitions}
+    triples = set()
+    for place in net.places:
+        before = [labels[arc.source] for arc in net.arcs if arc.target == place.name]
+        after = [labels[arc.target] for arc in net.arcs if arc.source == place.name]
+        triples |= {(place.object_type, a, b) for a in before for b in after if a and b}
+    return triples
+
+
+def variable_arcs(net: OCPetriNet) -> set[tuple[str, str]]:
+    """The pairs (object type, activity) with variable arcs; each has only variable arcs."""
+    types, labels = {p.name: p.object_type for p in net.places}, {t.name: t.label for t in net.transitions}
+    kinds: dict[tuple[str, str], set[ArcType]] = {}
+    for arc in net.arcs:
+        place, transition = (arc.source, arc.target) if arc.source in types else (arc.target, arc.source)
+        if label := labels[transition]:
+            kinds.setdefault((types[place], label), set()).add(arc.type)
+    assert all(len(found) == 1 for found in kinds.values())
+    return {pair for pair, found in kinds.items() if found == {ArcType.VARIABLE}}
+
+
+def test_liss_event_activity_rows() -> None:
+    # Table 3 of Liss et al., after the first two events.
+    algorithm = LissOCPN()
+    current = Run(algorithm)
+    for item in liss_example()[:2]:
+        current.step(item)
+    assert list(algorithm.buffers["event_activity"].values()) == [
+        ("Place order", "Customer", True),
+        ("Place order", "Order", True),
+        ("Place order", "Item", False),
+        ("Pick item", "Order", True),
+        ("Pick item", "Item", True),
+    ]
+
+
+def test_liss_ocpn_uses_the_buffers_of_the_ocdfg() -> None:
+    for seed in range(10):
+        ocdfg = LissOCDFG({"objects": lru(5), "arcs": lru(20)})
+        ocpn = LissOCPN({"objects": lru(5), "arcs": lru(20)})
+        run(ocdfg, random_stream(seed))
+        run(ocpn, random_stream(seed))
+        for name in ("objects", "arcs"):
+            assert ocpn.buffers[name].content == ocdfg.buffers[name].content
+
+
+def test_liss_ocpn_merges_the_nets_at_their_activities() -> None:
+    stream = [
+        event("place", [("o1", ORDER), ("i1", ITEM), ("i2", ITEM)], 1),
+        event("pick", [("i1", ITEM)], 2),
+        event("pick", [("i2", ITEM)], 3),
+        event("ship", [("o1", ORDER), ("i1", ITEM), ("i2", ITEM)], 4),
+    ]
+    net = run(LissOCPN(unbounded=True), stream)
+    assert sorted(t.label for t in net.transitions if t.label) == ["pick", "place", "ship"]
+    assert connected(net) == {(ORDER, "place", "ship"), (ITEM, "place", "pick"), (ITEM, "pick", "ship")}
+    assert variable_arcs(net) == {(ITEM, "place"), (ITEM, "ship")}
+    types = {place.name: place.object_type for place in net.places}
+    assert sorted(types[name] for name in net.initial_marking) == [ITEM, ORDER]
+    assert sorted(types[name] for name in net.final_marking) == [ITEM, ORDER]
+
+
+@pytest.mark.parametrize(("threshold", "is_variable"), [(0.4, False), (0.5, True), (1, True)])
+def test_liss_variable_arcs_depend_on_the_share_of_single_objects(threshold: float, is_variable: bool) -> None:
+    # One of two events has a single item. The share may be equal to the threshold, as in the
+    # implementation of Liss et al.
+    stream = [event("place", [("i1", ITEM)], 1), event("place", [("i2", ITEM), ("i3", ITEM)], 2)]
+    net = run(LissOCPN(params={"single_threshold": threshold}), stream)
+    assert variable_arcs(net) == ({(ITEM, "place")} if is_variable else set())
+
+
+def test_liss_ocpn_of_the_empty_stream() -> None:
+    net = run(LissOCPN(), [])
+    assert (net.places, net.transitions, net.arcs) == ([], [], [])
+
+
+@pytest.mark.parametrize("capacity", [1, 3, 10, 40])
+def test_liss_ocpn_covers_every_buffered_activity(capacity: int) -> None:
+    for seed in range(10):
+        algorithm = LissOCPN({spec.name: lru(capacity) for spec in LissOCPN.buffer_specs})
+        current = Run(algorithm)
+        for item in random_stream(seed):
+            current.step(item)
+            rows = list(algorithm.buffers["arcs"].values())
+            net = current.model()
+            types = {place.name: place.object_type for place in net.places}
+            labels = {t.name: t.label for t in net.transitions}
+            found = {(types[a.source], labels[a.target]) for a in net.arcs if a.source in types}
+            assert {pair for pair in found if pair[1]} == {
+                (row.object_type, activity) for row in rows for activity in (row.source, row.target) if activity
+            }
+            assert len(net.initial_marking) == len(net.final_marking) == len({row.object_type for row in rows})
+
+
+def test_liss_ocpn_is_deterministic(ocel: OCEL) -> None:
+    with ocel_stream(ocel, LissOCPN.stream) as stream:
+        items = [item for _, item in zip(range(2000), stream, strict=False)]
+    models = [run(LissOCPN(), items) for _ in range(2)]
+    assert models[0].visualize().nodes and models[0].arcs == models[1].arcs
+
+
+def test_ocpn_coupled_removal_by_object_type() -> None:
+    algorithm = LissOCPN({"event_activity": BufferConfig(capacity=1)}, params={"coupled_removal": "object_types"})
+    run(algorithm, liss_example())
+    # Only the row of Label is left in the event-activity buffer.
+    assert {state.object_type for state in algorithm.buffers["objects"].values()} == {"Shipping label"}
+    assert {row.object_type for row in algorithm.buffers["arcs"].values()} == {"Shipping label"}
 
 
 # TOTeM of Liss et al.
@@ -169,7 +318,7 @@ def ocel():
     log.close()
 
 
-@pytest.mark.parametrize("key", ["df", "df_prime", "liss_ocdfg", "liss_totem", "ocpt"])
+@pytest.mark.parametrize("key", ["df", "df_prime", "liss_ocdfg", "liss_ocpn", "liss_totem", "ocpt"])
 @pytest.mark.parametrize("heuristic", ["fifo", "lru", "lfu", "lfu_da", "random", "lifecycle"])
 def test_replays_stay_within_their_capacities(ocel: OCEL, key: str, heuristic: str) -> None:
     cls = ALGORITHMS[key]
@@ -227,7 +376,13 @@ def test_totem_coupled_removal_by_object_type() -> None:
 
 
 def test_coupled_removal_keeps_capacities(ocel: OCEL) -> None:
-    for key, mode in [("liss_ocdfg", "objects"), ("liss_totem", "objects"), ("liss_totem", "object_types")]:
+    for key, mode in [
+        ("liss_ocdfg", "objects"),
+        ("liss_ocpn", "objects"),
+        ("liss_ocpn", "object_types"),
+        ("liss_totem", "objects"),
+        ("liss_totem", "object_types"),
+    ]:
         cls = ALGORITHMS[key]
         algorithm = cls({spec.name: BufferConfig(capacity=100) for spec in cls.buffer_specs}, {"coupled_removal": mode})
         with ocel_stream(ocel, cls.stream) as stream:

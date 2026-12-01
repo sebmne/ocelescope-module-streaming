@@ -34,6 +34,13 @@ PRESETS: list[Preset] = [
         buffers={"objects": _buffer(125, "lifecycle", **LIFECYCLE), "arcs": _buffer(125)},
     ),
     Preset(
+        key="liss_ocpn_fifo",
+        label="OCPN (Liss et al.) · FIFO 125",
+        description="All three buffers of Liss et al.'s OCPN with capacity 125 and FIFO.",
+        algorithm="liss_ocpn",
+        buffers={name: _buffer(125) for name in ("objects", "arcs", "event_activity")},
+    ),
+    Preset(
         key="liss_totem_fifo",
         label="TOTeM (Liss et al.) · FIFO 125",
         description="All three TOTeM buffers with capacity 125 and FIFO, as in Liss et al.'s Fig. 3.",
@@ -60,7 +67,7 @@ PRESETS: list[Preset] = [
     ),
     Preset(
         key="df_lru",
-        label="Directly-follows (A_df) · LRU objects",
+        label="Directly-follows (A_df, our adaptation) · LRU objects",
         description="100 objects with LRU; the counters are large enough to never evict on small logs.",
         algorithm="df",
         buffers={
@@ -72,7 +79,7 @@ PRESETS: list[Preset] = [
     ),
     Preset(
         key="df_lifecycle",
-        label="Directly-follows (A_df) · lifecycle objects",
+        label="Directly-follows (A_df, our adaptation) · lifecycle objects",
         description="100 objects with the lifecycle heuristic; large counters with LRU.",
         algorithm="df",
         buffers={

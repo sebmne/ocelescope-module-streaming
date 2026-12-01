@@ -1,5 +1,11 @@
-"""The streaming directly-follows algorithm A_df of the paper (Example "Streaming Directly-Follows
-Algorithm" and Algorithm "upd of A_df").
+"""Our streaming directly-follows algorithm A_df (Example "Streaming Directly-Follows Algorithm" and
+Algorithm "upd of A_df" of our paper).
+
+It is our fixed-buffer adaptation of the directly-follows tracking of Mühlmeyer et al. (BPMW 2026,
+Section 3.1), who store the last activity of each object, and the arcs and start activities as sets
+without a size limit. They derive the end activities from the tracked objects. A_df counts them in
+B_end instead, where those of evicted objects remain until B_end evicts them. Fixed-size buffers
+are also used by Liss et al. (SMA4PM 2025), whose arc buffer holds single observations, not counts.
 
 Four buffers:
     obj    object -> (object type, last activity)
@@ -71,11 +77,11 @@ def upd_df(buffers: Mapping[str, Buffer], activity: str, objects: Sequence[Typed
 @register_algorithm
 class DirectlyFollows(StreamingAlgorithm[DFG]):
     key = "df"
-    label = "Directly-follows (A_df)"
+    label = "Directly-follows (A_df, our adaptation)"
     description = (
-        "The directly-follows algorithm of the paper: counters for arcs, start and end activities, and an object "
-        "buffer with the last activity of each object. Exact if the counters never evict and no object is "
-        "evicted prematurely."
+        "Our fixed-buffer adaptation, based on the directly-follows tracking of Mühlmeyer et al. (2026): counters "
+        "for arcs, start and end activities, and an object buffer with the last activity of each object. Exact if "
+        "the counters never evict and no object is evicted prematurely."
     )
     model_label = "OC-DFG"
     stream = StreamOptions(events=True, o2o_updates=False, attribute_updates=False)

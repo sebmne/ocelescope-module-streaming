@@ -1,11 +1,10 @@
-from itertools import product
+from itertools import pairwise, product
 
 import pytest
-from support import ITEM, ORDER, running_example
+from support import ITEM, ORDER, random_stream, running_example
 
-from ocelescope_module_streaming.models import Relations
-from ocelescope_module_streaming.offline import offline_df2, offline_ocpt
-from ocelescope_module_streaming.stream import O2OUpdate, StreamItem, event
+from ocelescope_module_streaming.offline_algorithms.df2 import DF2Graph, Relations, mine, offline_df2, offline_ocpt
+from ocelescope_module_streaming.stream import Event, O2OUpdate, StreamItem, event, tobj
 
 DOCTOR, PATIENT = "doctor", "patient"
 
@@ -23,7 +22,11 @@ SURGERY = surgery(("D1", "PatA"), ("D2", "PatB"), ("D2", "PatC"))
 
 
 def relations(stream: list[StreamItem]) -> Relations:
-    return offline_df2(stream).relations
+    return offline_df2(stream)[1]
+
+
+def graph(stream: list[StreamItem]) -> DF2Graph:
+    return offline_df2(stream)[0]
 
 
 def place(*objects: str) -> StreamItem:
@@ -34,27 +37,22 @@ def place(*objects: str) -> StreamItem:
 
 
 def test_directly_follows_of_the_running_example() -> None:
-    found = offline_df2(running_example())
-    assert found.arcs == {
-        ("place", "pay", ORDER),
-        ("pay", "ship", ORDER),
-        ("place", "pick", ITEM),
-        ("pick", "ship", ITEM),
-    }
-    assert found.starts == {(ORDER, "place"), (ITEM, "place")}
+    found = graph(running_example())
+    assert found.edges == {("place", "pay"), ("pay", "ship"), ("place", "pick"), ("pick", "ship")}
+    assert found.starts == {"place"}
     # o3 and i3 are still at "place".
-    assert found.ends == {(ORDER, "ship"), (ITEM, "ship"), (ORDER, "place"), (ITEM, "place")}
+    assert found.ends == {"ship", "place"}
 
 
 def test_objects_are_distinguished_by_their_traces_not_by_their_events() -> None:
     stream = [place("o1"), place("o2"), event("pay", [("o1", ORDER)], 1)]
-    assert offline_df2(stream).arcs == {("place", "pay", ORDER)}
+    assert graph(stream).edges == {("place", "pay")}
 
 
 def test_repeated_relations_count_once() -> None:
     # The same object under two qualifiers takes part once, without a self-loop.
     stream = [event("place", [("o1", ORDER), ("o1", ORDER)], 1)]
-    assert offline_df2(stream).arcs == frozenset()
+    assert graph(stream).edges == frozenset()
     assert relations(stream).con == frozenset()
 
 
@@ -119,20 +117,56 @@ def test_relations_agree_with_the_definitions_on_all_small_logs() -> None:
 
 def test_divergent_edges_are_left_out_of_the_graph() -> None:
     # D2 performs surgery twice in a row, but surgery diverges for doctors.
-    found = offline_df2(SURGERY)
-    assert found.arcs == {("surgery", "surgery", DOCTOR)}
-    assert found.graph().edges == frozenset()
-    assert found.graph().starts == found.graph().ends == found.graph().activities == {"surgery"}
+    found = graph(SURGERY)
+    assert found.edges == frozenset()
+    assert found.starts == found.ends == found.activities == {"surgery"}
 
 
 def test_an_edge_stays_if_the_type_diverges_for_one_of_its_activities() -> None:
     stream = [*SURGERY, event("report", [("D2", DOCTOR)], 4)]
-    assert offline_df2(stream).graph().edges == {("surgery", "report")}
+    assert graph(stream).edges == {("surgery", "report")}
 
 
 def test_an_edge_stays_if_another_type_supports_it() -> None:
     stream = [*SURGERY, event("surgery", [("D2", DOCTOR), ("PatC", PATIENT)], 4)]
-    assert offline_df2(stream).graph().edges == {("surgery", "surgery")}
+    assert graph(stream).edges == {("surgery", "surgery")}
+
+
+def test_every_object_contributes_its_first_and_last_activity() -> None:
+    # The forklift is first and last seen at "weigh". By ICPM 2024, "weigh" would be neither a start
+    # nor an end, since the container connects it to the other events.
+    stream = [
+        event("load", [("c1", "container")], 1),
+        event("weigh", [("c1", "container"), ("f1", "forklift")], 2),
+        event("store", [("c1", "container")], 3),
+    ]
+    assert (graph(stream).starts, graph(stream).ends) == ({"load", "weigh"}, {"weigh", "store"})
+
+
+def test_an_end_without_edges_is_mined() -> None:
+    # Resources and sites diverge for a and b, so there is no edge, and b is an end but no start.
+    # Plain PM4Py fails on this graph with an IndexError.
+    pairs = list(product(("r1", "r2"), ("s1", "s2")))
+    stream = [event(a, [(r, "resource"), (s, "site")], i) for i, (a, (r, s)) in enumerate(product("ab", pairs))]
+    assert graph(stream) == DF2Graph(frozenset("ab"), frozenset(), frozenset("a"), frozenset("b"))
+    assert mine(graph(stream)).notation() == "×(a, b)"
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_the_graph_agrees_with_its_definition(seed: int) -> None:
+    stream = random_stream(seed)
+    found, relations = offline_df2(stream)
+    log = [(item.x.activity, {(o.id, o.type) for o in tobj(item)}) for item in stream if isinstance(item.x, Event)]
+    traces = {o: [a for a, objects in log if o in objects] for _, all_objects in log for o in all_objects}
+    assert found.activities == {a for a, _ in log}
+    assert found.starts == {trace[0] for trace in traces.values()}
+    assert found.ends == {trace[-1] for trace in traces.values()}
+    assert found.edges == {
+        (a, b)
+        for (_, ot), trace in traces.items()
+        for a, b in pairwise(trace)
+        if (a, ot) not in relations.div or (b, ot) not in relations.div
+    }
 
 
 def test_ocpt_of_the_running_example() -> None:

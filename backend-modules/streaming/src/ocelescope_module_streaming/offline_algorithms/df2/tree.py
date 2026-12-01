@@ -2,8 +2,9 @@
 
 from collections.abc import Callable
 
-from ocelescope_module_streaming.mining.pm4py_miner import mine
-from ocelescope_module_streaming.models import OCPT, DF2Graph, OCPTNode, Relations
+from ocelescope_module_streaming.models import OCPT, OCPTNode
+from ocelescope_module_streaming.offline_algorithms.df2.graph import DF2Graph, Relations
+from ocelescope_module_streaming.offline_algorithms.df2.inductive_miner import mine
 
 Miner = Callable[[DF2Graph], OCPTNode]
 """Discovers a process tree, with activity leaves that are not annotated yet."""

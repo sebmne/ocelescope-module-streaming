@@ -4,10 +4,9 @@ import pytest
 from pm4py import discover_process_tree_inductive
 from pm4py.objects.dfg.obj import DFG
 from pm4py.objects.process_tree.obj import ProcessTree
-from pydantic import ValidationError
 
-from ocelescope_module_streaming.mining import build_ocpt, mine
-from ocelescope_module_streaming.models import OCPT, DF2Graph, OCPTNode, Relations
+from ocelescope_module_streaming.models import OCPTNode
+from ocelescope_module_streaming.offline_algorithms.df2 import DF2Graph, Relations, build_ocpt, mine
 
 
 def graph(edges: list[tuple[str, str]], starts: str, ends: str, activities: str = "") -> DF2Graph:
@@ -42,6 +41,16 @@ def notation(tree: ProcessTree) -> str:
 )
 def test_cuts(given: DF2Graph, expected: str) -> None:
     assert mine(given).notation() == expected
+
+
+def test_the_example_of_icpm_2024() -> None:
+    # The DF² graph of Fig. 6 leads to the OCPT of Fig. 3.
+    request, charge, reorder, send = "Request", "Charge", "Reorder", "Send Out"
+    edges = {(request, charge), (request, reorder), (request, send), (reorder, send)}
+    edges |= {(charge, reorder), (reorder, charge), (charge, send), (send, charge)}
+    activities = frozenset({request, charge, reorder, send})
+    given = DF2Graph(activities, frozenset(edges), frozenset({request}), frozenset({charge, send}))
+    assert mine(given).notation() == "→(Request, ∧(Charge, →(×(τ, Reorder), Send Out)))"
 
 
 def test_without_a_cut_the_result_is_a_flower() -> None:
@@ -88,7 +97,7 @@ def test_activities_unknown_to_the_miner_are_left_out() -> None:
     assert activities_of(mine(graph([("a", "b")], "a", "b", activities="abx"))) == {"a", "b"}
 
 
-# The OCPT
+# From the graph to the OCPT
 
 
 def test_leaves_are_annotated_with_all_related_types() -> None:
@@ -109,37 +118,3 @@ def test_the_miner_can_be_exchanged() -> None:
     nothing = Relations(frozenset(), frozenset(), frozenset(), frozenset())
     ocpt = build_ocpt(graph([("a", "b")], "a", "b"), nothing, miner=lambda _: OCPTNode(kind="tau"))
     assert ocpt.root.notation() == "τ"
-
-
-@pytest.mark.parametrize(
-    "node",
-    [
-        {"kind": "activity"},
-        {"kind": "tau", "activity": "a"},
-        {"kind": "sequence"},
-        {"kind": "loop", "children": [{"kind": "tau"}]},
-        {"kind": "tau", "children": [{"kind": "tau"}]},
-    ],
-)
-def test_malformed_nodes_are_rejected(node: dict) -> None:
-    with pytest.raises(ValidationError):
-        OCPTNode.model_validate(node)
-
-
-def test_ocpts_are_serialized_and_drawn() -> None:
-    leaf = OCPTNode(kind="activity", activity="a", rel=["item", "order"], div=["item"])
-    ocpt = OCPT(root=OCPTNode(kind="sequence", children=[leaf, OCPTNode(kind="tau")]))
-    assert OCPT.model_validate(ocpt.model_dump()) == ocpt
-    drawn = ocpt.visualize()
-    labels = [" ".join((node.label or "").split()) for node in drawn.nodes]
-    assert labels == ["→", "a • item (div) • order", "τ"]
-    assert len(drawn.edges) == 2
-
-
-def test_leaves_list_one_object_type_per_line() -> None:
-    leaf = OCPTNode(kind="activity", activity="place order", rel=["customer order", "item"], con=["item"])
-    drawn = OCPT(root=leaf).visualize().nodes[0]
-    # The viewer only wraps at ordinary spaces, so these separate the lines.
-    lines = (drawn.label or "").split(" ")
-    assert [" ".join(line.split()) for line in lines] == ["place order", "• customer order", "• item (con)"]
-    assert len({len(line) for line in lines}) == 1

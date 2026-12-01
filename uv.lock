@@ -1376,6 +1376,7 @@ name = "ocelescope-module-streaming"
 version = "0.1.0"
 source = { editable = "backend-modules/streaming" }
 dependencies = [
+    { name = "networkx" },
     { name = "ocelescope-backend" },
     { name = "pm4py" },
 ]
@@ -1389,6 +1390,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "networkx", specifier = ">=3" },
     { name = "ocelescope-backend", specifier = ">=0.13.0" },
     { name = "pm4py", specifier = "~=2.7.23" },
 ]

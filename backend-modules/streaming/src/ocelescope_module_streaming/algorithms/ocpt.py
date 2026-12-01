@@ -33,8 +33,8 @@ from ocelescope_module_streaming.framework import (
     StreamingAlgorithm,
     register_algorithm,
 )
-from ocelescope_module_streaming.mining import build_ocpt
-from ocelescope_module_streaming.models import OCPT, ActivityType, DF2Graph, Endpoint, Relations
+from ocelescope_module_streaming.models import OCPT, Endpoint
+from ocelescope_module_streaming.offline_algorithms.df2 import ActivityType, DF2Graph, Relations, build_ocpt
 from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, TypedObject, tobj
 
 CON, DIV, DEF = "con", "div", "def"

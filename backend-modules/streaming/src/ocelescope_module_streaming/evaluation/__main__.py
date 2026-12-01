@@ -9,9 +9,9 @@ from collections.abc import Iterator
 from ocelescope import OCEL
 
 from ocelescope_module_streaming.algorithms import OnlineOCPT
-from ocelescope_module_streaming.evaluation.online import Comparison, compare_online
+from ocelescope_module_streaming.evaluation.comparison import Comparison, compare_online
 from ocelescope_module_streaming.framework import HEURISTICS, BufferConfig, HeuristicConfig
-from ocelescope_module_streaming.offline import offline_df2
+from ocelescope_module_streaming.offline_algorithms.df2 import offline_df2
 from ocelescope_module_streaming.stream.ocel import ocel_stream
 
 

@@ -5,6 +5,7 @@ import ocelescope_module_streaming.heuristics  # noqa: F401  (registers the heur
 from ocelescope_module_streaming.algorithms.directly_follows import DirectlyFollows, ObjectEntry
 from ocelescope_module_streaming.algorithms.directly_follows_prime import DirectlyFollowsPrime
 from ocelescope_module_streaming.algorithms.liss_ocdfg import ArcRow, LissOCDFG, ObjectState
+from ocelescope_module_streaming.algorithms.liss_ocpn import EventActivityRow, LissOCPN, OCPNParams
 from ocelescope_module_streaming.algorithms.liss_totem import (
     EventCardinalityRow,
     Lifespan,
@@ -20,11 +21,14 @@ __all__ = [
     "ArcRow",
     "DirectlyFollows",
     "DirectlyFollowsPrime",
+    "EventActivityRow",
     "EventCardinalityRow",
     "Lifespan",
     "LissOCDFG",
+    "LissOCPN",
     "LissTotem",
     "LogCardinalityRow",
+    "OCPNParams",
     "OCPTParams",
     "ObjectEntry",
     "ObjectState",

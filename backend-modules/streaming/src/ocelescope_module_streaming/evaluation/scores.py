@@ -7,7 +7,7 @@ model, which hides errors in the graph and in the relations.
 from collections.abc import Hashable, Set
 from dataclasses import dataclass
 
-from ocelescope_module_streaming.models import DF2Graph, Relations
+from ocelescope_module_streaming.offline_algorithms.df2 import DF2Graph, Relations
 
 
 @dataclass(frozen=True, slots=True)
