@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [tool.uv.workspace]
-members = ["backend-modules/*"]
+members = ["backend-modules/*", "evaluation"]
 
 [tool.uv.sources]
 ocelescope-module-streaming = { workspace = true }

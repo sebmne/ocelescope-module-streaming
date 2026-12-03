@@ -10,7 +10,6 @@ from ocelescope_backend.app.dependencies import get_session
 from ocelescope_backend.app.internal.exceptions import NotFound
 from support import LOG_PATH
 
-from ocelescope_module_streaming.api.presets import PRESETS
 from ocelescope_module_streaming.api.routes import router
 from ocelescope_module_streaming.framework import ALGORITHMS
 
@@ -54,13 +53,13 @@ def wait_for(client: TestClient, replay_id: str, states: set[str], timeout: floa
     raise AssertionError(f"Replay did not reach {states}")
 
 
-def test_catalog_lists_algorithms_heuristics_and_presets(client: TestClient) -> None:
+def test_catalog_lists_algorithms_and_heuristics(client: TestClient) -> None:
     catalog = client.get("/catalog").json()
     assert {a["key"] for a in catalog["algorithms"]} == set(ALGORITHMS)
     lifecycle = next(h for h in catalog["heuristics"] if h["name"] == "lifecycle")
     assert lifecycle["needs_lifecycle_values"]
     assert [p["capacity"] for p in lifecycle["private_buffers"]] == ["c", "c_hist"]
-    assert len(catalog["presets"]) == len(PRESETS)
+    assert "presets" not in catalog
 
 
 @pytest.mark.parametrize("key", list(ALGORITHMS))
@@ -82,10 +81,11 @@ def test_couplings_of_a_ocpt(client: TestClient) -> None:
     ]
 
 
-@pytest.mark.parametrize("preset", PRESETS, ids=lambda p: p.key)
-def test_presets_are_valid(client: TestClient, preset: Any) -> None:
-    config = {"ocel_id": "log", "algorithm": preset.algorithm, "params": preset.params, "speed": 0}
-    config["buffers"] = {name: buffer.model_dump() for name, buffer in preset.buffers.items()}
+@pytest.mark.parametrize("key", list(ALGORITHMS))
+def test_every_algorithm_replays_with_bounded_buffers(client: TestClient, key: str) -> None:
+    algorithm = next(a for a in client.get("/catalog").json()["algorithms"] if a["key"] == key)
+    buffers = {b["name"]: {"capacity": 50, "heuristic": {"name": "lru"}} for b in algorithm["buffers"]}
+    config = {"ocel_id": "log", "algorithm": key, "buffers": buffers, "speed": 0}
     response = client.post("/replays", json=config)
     assert response.status_code == 201, response.text
     status = wait_for(client, response.json()["id"], {"finished", "failed"}, timeout=120)
@@ -115,7 +115,7 @@ def test_replays_can_be_paused_paced_resumed_and_cancelled(client: TestClient) -
 
 
 def test_the_current_model_can_be_saved(client: TestClient) -> None:
-    replay = client.post("/replays", json={"ocel_id": "log", "algorithm": "df", "speed": 0}).json()
+    replay = client.post("/replays", json={"ocel_id": "log", "algorithm": "liss_ocdfg", "speed": 0}).json()
     wait_for(client, replay["id"], {"finished"})
     assert client.post(f"/replays/{replay['id']}/save").json() == {"resource_id": "r1"}
 
@@ -129,5 +129,6 @@ def test_invalid_configurations_are_rejected(client: TestClient) -> None:
         == 422
     )
     assert client.post("/replays", json={"ocel_id": "log", "algorithm": "nope"}).status_code == 422
-    assert client.post("/replays", json={"ocel_id": "other", "algorithm": "df"}).status_code == 404
+    assert client.post("/replays", json={"ocel_id": "log", "algorithm": "df"}).status_code == 422
+    assert client.post("/replays", json={"ocel_id": "other", "algorithm": "liss_ocdfg"}).status_code == 404
     assert client.get("/replays/unknown").status_code == 404

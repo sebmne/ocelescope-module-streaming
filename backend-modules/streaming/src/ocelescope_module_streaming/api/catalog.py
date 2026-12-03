@@ -1,10 +1,10 @@
-"""The catalog of algorithms, heuristics and presets that the frontend offers."""
+"""The catalog of algorithms and heuristics that the frontend offers."""
 
 from typing import Any
 
 from pydantic import BaseModel, Field
 
-from ocelescope_module_streaming.framework import ALGORITHMS, HEURISTICS, BufferConfig
+from ocelescope_module_streaming.framework import ALGORITHMS, HEURISTICS
 from ocelescope_module_streaming.stream import StreamOptions
 
 
@@ -58,19 +58,9 @@ class AlgorithmInfo(BaseModel):
     stream: StreamOptions
 
 
-class Preset(BaseModel):
-    key: str
-    label: str
-    description: str
-    algorithm: str
-    params: dict[str, Any] = Field(default_factory=dict)
-    buffers: dict[str, BufferConfig]
-
-
 class Catalog(BaseModel):
     algorithms: list[AlgorithmInfo]
     heuristics: list[HeuristicInfo]
-    presets: list[Preset]
 
 
 def heuristic_infos() -> list[HeuristicInfo]:

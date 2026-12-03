@@ -1,44 +1,32 @@
-import {
-  ActionIcon,
-  Alert,
-  Badge,
-  Box,
-  Center,
-  Group,
-  Loader,
-  Progress,
-  SegmentedControl,
-  Stack,
-  Text,
-  Tooltip,
-} from "@mantine/core";
 import { Visualization, type VisualizationsType } from "@ocelescope/resources";
 import { useQueryClient } from "@tanstack/react-query";
-import { PauseIcon, PlayIcon, SaveIcon, SquareIcon } from "lucide-react";
+import { CheckIcon, PauseIcon, PlayIcon, SaveIcon, SquareIcon } from "lucide-react";
 import { useEffect } from "react";
 import {
+  type Catalog,
   getGetReplayModelQueryKey,
   getGetReplayQueryKey,
-  type Catalog,
   type ReplayStatus,
   useControlReplay,
   useGetReplay,
   useGetReplayModel,
   useSaveReplayModel,
 } from "../api/streaming";
-import { findAlgorithm, formatCount, SPEEDS } from "../lib/config";
+import { bufferColors, findAlgorithm, formatCount, SPEEDS } from "../lib/config";
+import { ModelIcon } from "../lib/models";
+import { Badge, Box, Callout, Card, Flex, IconButton, Progress, SegmentedControl, Spinner, Text, Tooltip } from "../ui";
 import { BufferFill } from "./BufferFill";
 
 const ACTIVE = new Set(["starting", "running", "paused"]);
 
-const STATE_COLORS: Record<string, string> = {
+export const STATE_COLORS = {
   starting: "gray",
   running: "blue",
-  paused: "yellow",
+  paused: "amber",
   finished: "green",
   cancelled: "gray",
   failed: "red",
-};
+} as const;
 
 /** A live replay: controls, progress, the fill of every buffer and the current model. */
 export function ReplayView({ catalog, replayId }: { catalog: Catalog; replayId: string }) {
@@ -46,7 +34,6 @@ export function ReplayView({ catalog, replayId }: { catalog: Catalog; replayId: 
   const status = useGetReplay(replayId, {
     query: { staleTime: 0, refetchInterval: (query) => (isActive(query.state.data) ? 500 : false) },
   });
-  const active = isActive(status.data);
   const model = useGetReplayModel(replayId, {
     query: { staleTime: 0, refetchInterval: status.data?.state === "running" ? 1500 : false },
   });
@@ -61,46 +48,55 @@ export function ReplayView({ catalog, replayId }: { catalog: Catalog; replayId: 
 
   if (!status.data) {
     return (
-      <Center h="100%">
-        <Loader />
-      </Center>
+      <Flex justify="center" p="6">
+        <Spinner size="3" />
+      </Flex>
     );
   }
   const replay = status.data;
   const algorithm = findAlgorithm(catalog, replay.algorithm);
+  const colors = bufferColors(algorithm);
   const label = (path: string) => {
     const [name, ...rest] = path.split("/");
     const buffer = algorithm?.buffers.find((b) => b.name === name);
-    return rest.length ? `${buffer?.label ?? name} · ${rest.join("/")}` : (buffer?.label ?? name);
+    return rest.length ? rest.join("/") : (buffer?.label ?? name ?? path);
   };
 
   return (
-    <Stack gap={0} h="100%">
-      <ReplayToolbar replay={replay} active={active} />
+    <Flex direction="column" gap="3" minWidth="0">
+      <ReplayToolbar replay={replay} />
       {replay.error && (
-        <Alert color="red" title="The replay failed" m="sm">
-          {replay.error}
-        </Alert>
+        <Callout.Root color="red">
+          <Callout.Text>{replay.error}</Callout.Text>
+        </Callout.Root>
       )}
-      <BufferFill buffers={replay.buffers} fill={replay.fill} label={label} />
-      <Box flex={1} mih={0} pos="relative" style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
-        {model.data ? (
-          <>
-            <Badge variant="default" pos="absolute" top={8} left={8} style={{ zIndex: 2 }}>
-              {model.data.model_label} after item {formatCount(model.data.position)}
-            </Badge>
-            <Visualization
-              key={nodeCount(model.data.visualization)}
-              visualization={model.data.visualization as VisualizationsType}
-            />
-          </>
-        ) : (
-          <Center h="100%">
-            <Loader size="sm" />
-          </Center>
-        )}
-      </Box>
-    </Stack>
+      <BufferFill buffers={replay.buffers} fill={replay.fill} colors={colors} label={label} />
+      <Card size="1" style={{ padding: 0 }}>
+        <Box position="relative" style={{ height: "max(480px, calc(100vh - 420px))" }}>
+          {model.data ? (
+            <>
+              <Badge
+                variant="surface"
+                color="gray"
+                size="2"
+                style={{ position: "absolute", top: 8, left: 8, zIndex: 2 }}
+              >
+                <ModelIcon model={model.data.model_label} size={14} />
+                {model.data.model_label} · item {formatCount(model.data.position)}
+              </Badge>
+              <Visualization
+                key={nodeCount(model.data.visualization)}
+                visualization={model.data.visualization as VisualizationsType}
+              />
+            </>
+          ) : (
+            <Flex height="100%" align="center" justify="center">
+              <Spinner />
+            </Flex>
+          )}
+        </Box>
+      </Card>
+    </Flex>
   );
 }
 
@@ -116,7 +112,7 @@ function isActive(replay: ReplayStatus | undefined) {
   return replay === undefined || ACTIVE.has(replay.state);
 }
 
-function ReplayToolbar({ replay, active }: { replay: ReplayStatus; active: boolean }) {
+function ReplayToolbar({ replay }: { replay: ReplayStatus }) {
   const queryClient = useQueryClient();
   const control = useControlReplay({
     mutation: { onSuccess: (data) => queryClient.setQueryData(getGetReplayQueryKey(replay.id), data) },
@@ -124,61 +120,82 @@ function ReplayToolbar({ replay, active }: { replay: ReplayStatus; active: boole
   const save = useSaveReplayModel();
   const send = (action: "pause" | "resume" | "cancel" | "speed", speed?: number) =>
     control.mutate({ replayId: replay.id, data: { action, speed } });
+  const active = ACTIVE.has(replay.state);
   const progress = replay.total ? (100 * replay.position) / replay.total : 0;
 
   return (
-    <Group gap="sm" px="sm" py={8} wrap="wrap" style={{ borderBottom: "1px solid var(--mantine-color-default-border)" }}>
-      <Text fw={600} size="sm" truncate maw={260}>
-        {replay.name}
-      </Text>
-      <Badge color={STATE_COLORS[replay.state]} variant="light" style={{ flexShrink: 0 }}>
-        {replay.state}
-      </Badge>
-      <Stack gap={2} flex={1} miw={220}>
-        <Progress value={progress} size="sm" animated={replay.state === "running"} />
-        <Text size="xs" c="dimmed">
-          item {formatCount(replay.position)} of {formatCount(replay.total)}
-          {replay.items_per_second !== null && ` · ${formatCount(replay.items_per_second)} items/s`} · memory{" "}
-          {formatCount(replay.memory)} entries
-        </Text>
-      </Stack>
-      <Group gap="xs" wrap="nowrap">
-      <SegmentedControl
-        size="xs"
-        data={SPEEDS}
-        value={String(replay.speed)}
-        disabled={!active}
-        onChange={(value) => send("speed", Number(value))}
-      />
-      {replay.state === "paused" ? (
-        <Tooltip label="Resume">
-          <ActionIcon variant="default" onClick={() => send("resume")} aria-label="Resume">
-            <PlayIcon size={16} />
-          </ActionIcon>
-        </Tooltip>
-      ) : (
-        <Tooltip label="Pause">
-          <ActionIcon variant="default" disabled={replay.state !== "running"} onClick={() => send("pause")} aria-label="Pause">
-            <PauseIcon size={16} />
-          </ActionIcon>
-        </Tooltip>
-      )}
-      <Tooltip label="Stop">
-        <ActionIcon variant="default" disabled={!active} onClick={() => send("cancel")} aria-label="Stop">
-          <SquareIcon size={16} />
-        </ActionIcon>
-      </Tooltip>
-      <Tooltip label={save.isSuccess ? "Saved as a resource" : "Save the current model as a resource"}>
-        <ActionIcon
-          variant="default"
-          loading={save.isPending}
-          onClick={() => save.mutate({ replayId: replay.id })}
-          aria-label="Save model"
-        >
-          <SaveIcon size={16} />
-        </ActionIcon>
-      </Tooltip>
-      </Group>
-    </Group>
+    <Card size="2">
+      <Flex align="center" gap="4" wrap="wrap">
+        <Flex direction="column" gap="1" style={{ flex: "1 1 280px" }} minWidth="0">
+          <Flex align="center" gap="2" minWidth="0">
+            <Text size="3" weight="bold" truncate>
+              {replay.name}
+            </Text>
+            <Badge color={STATE_COLORS[replay.state]}>{replay.state}</Badge>
+          </Flex>
+          <Progress value={progress} size="2" color={STATE_COLORS[replay.state]} />
+          <Flex gap="3" wrap="wrap">
+            <Text size="1" color="gray">
+              {formatCount(replay.position)} / {formatCount(replay.total)} items
+            </Text>
+            {replay.items_per_second !== null && (
+              <Text size="1" color="gray">
+                {formatCount(replay.items_per_second)}/s
+              </Text>
+            )}
+            <Text size="1" color="gray">
+              {formatCount(replay.memory)} entries
+            </Text>
+          </Flex>
+        </Flex>
+        <Flex align="center" gap="2">
+          <SegmentedControl.Root
+            size="1"
+            value={String(replay.speed)}
+            onValueChange={(value) => active && send("speed", Number(value))}
+          >
+            {SPEEDS.map((speed) => (
+              <SegmentedControl.Item key={speed.value} value={speed.value}>
+                {speed.label}
+              </SegmentedControl.Item>
+            ))}
+          </SegmentedControl.Root>
+          {replay.state === "paused" ? (
+            <Tooltip content="Resume">
+              <IconButton variant="soft" onClick={() => send("resume")} aria-label="Resume">
+                <PlayIcon size={16} />
+              </IconButton>
+            </Tooltip>
+          ) : (
+            <Tooltip content="Pause">
+              <IconButton
+                variant="soft"
+                disabled={replay.state !== "running"}
+                onClick={() => send("pause")}
+                aria-label="Pause"
+              >
+                <PauseIcon size={16} />
+              </IconButton>
+            </Tooltip>
+          )}
+          <Tooltip content="Stop">
+            <IconButton variant="soft" color="gray" disabled={!active} onClick={() => send("cancel")} aria-label="Stop">
+              <SquareIcon size={16} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip content={save.isSuccess ? "Saved as a resource" : "Save the model as a resource"}>
+            <IconButton
+              variant="soft"
+              color={save.isSuccess ? "green" : "gray"}
+              loading={save.isPending}
+              onClick={() => save.mutate({ replayId: replay.id })}
+              aria-label="Save model"
+            >
+              {save.isSuccess ? <CheckIcon size={16} /> : <SaveIcon size={16} />}
+            </IconButton>
+          </Tooltip>
+        </Flex>
+      </Flex>
+    </Card>
   );
 }

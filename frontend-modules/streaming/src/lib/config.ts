@@ -1,16 +1,16 @@
 import type {
   AlgorithmInfo,
   BufferConfig,
+  BufferInfo,
   Catalog,
+  HeuristicConfig,
   HeuristicInfo,
-  Preset,
   ReplayConfig,
   StreamOptions,
 } from "../api/streaming";
 
 /** The run configuration the user edits before starting a replay. */
 export type Draft = {
-  presetKey: string | null;
   algorithm: string;
   params: Record<string, unknown>;
   buffers: Record<string, BufferConfig>;
@@ -38,7 +38,6 @@ export function findHeuristic(catalog: Catalog, name: string): HeuristicInfo | u
 /** The draft for an algorithm with default capacities and FIFO everywhere. */
 export function defaultDraft(algorithm: AlgorithmInfo, previous?: Partial<Draft>): Draft {
   return {
-    presetKey: null,
     algorithm: algorithm.key,
     params: { ...algorithm.default_params },
     buffers: Object.fromEntries(
@@ -50,18 +49,6 @@ export function defaultDraft(algorithm: AlgorithmInfo, previous?: Partial<Draft>
     stream: algorithm.stream,
     speed: previous?.speed ?? 200,
     trackBuffers: previous?.trackBuffers ?? true,
-  };
-}
-
-export function presetDraft(catalog: Catalog, preset: Preset, previous?: Partial<Draft>): Draft | null {
-  const algorithm = findAlgorithm(catalog, preset.algorithm);
-  if (!algorithm) return null;
-  const base = defaultDraft(algorithm, previous);
-  return {
-    ...base,
-    presetKey: preset.key,
-    params: { ...base.params, ...preset.params },
-    buffers: { ...base.buffers, ...structuredClone(preset.buffers) },
   };
 }
 
@@ -110,4 +97,73 @@ export function toReplayConfig(draft: Draft, ocelId: string, name?: string): Rep
 
 export function formatCount(value: number): string {
   return new Intl.NumberFormat("en-US").format(Math.round(value));
+}
+
+/**
+ * The colours of the buffers of an algorithm, in their order: a fixed categorical order whose
+ * neighbours stay apart for colour-blind readers too. A buffer keeps its colour in every view.
+ */
+export const BUFFER_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
+
+export function bufferColors(algorithm: AlgorithmInfo | undefined): Record<string, string> {
+  return Object.fromEntries(
+    (algorithm?.buffers ?? []).map((buffer, index) => [buffer.name, BUFFER_COLORS[index % BUFFER_COLORS.length]!]),
+  );
+}
+
+/** The colour of a buffer or of a private buffer (`name/private`), which takes its owner's. */
+export function colorOfPath(colors: Record<string, string>, path: string): string {
+  return colors[path.split("/")[0] ?? path] ?? "var(--gray-9)";
+}
+
+/** "Object-centric DFG (Liss et al., 2025)" → the model and who came up with it. */
+export function splitLabel(label: string): { title: string; authors: string | null } {
+  const match = /^(.*?)\s*\(([^()]+)\)$/.exec(label);
+  return match ? { title: match[1]!, authors: match[2]! } : { title: label, authors: null };
+}
+
+/** Whether a heuristic can serve a buffer (the lifecycle heuristic needs types and activities). */
+export function canServe(heuristic: HeuristicInfo, buffer: BufferInfo): boolean {
+  return !heuristic.needs_lifecycle_values || buffer.lifecycle_values;
+}
+
+/** A heuristic with its default parameters, for a buffer. */
+export function heuristicConfig(catalog: Catalog, name: string): HeuristicConfig {
+  return { name, params: { ...(findHeuristic(catalog, name)?.default_params ?? {}) } };
+}
+
+/** Every buffer the heuristic can serve gets it; the others keep theirs. */
+export function withHeuristicEverywhere(catalog: Catalog, algorithm: AlgorithmInfo, draft: Draft, name: string): Draft {
+  const heuristic = findHeuristic(catalog, name);
+  if (!heuristic) return draft;
+  const buffers = { ...draft.buffers };
+  for (const info of algorithm.buffers) {
+    const current = buffers[info.name];
+    if (current && canServe(heuristic, info)) buffers[info.name] = { ...current, heuristic: heuristicConfig(catalog, name) };
+  }
+  return { ...draft, buffers };
+}
+
+/** The heuristic all buffers share, if they do. */
+export function sharedHeuristic(draft: Draft): string | null {
+  const names = new Set(Object.values(draft.buffers).map((buffer) => buffer.heuristic?.name ?? "fifo"));
+  return names.size === 1 ? [...names][0]! : null;
+}
+
+/** Capacities on a logarithmic slider: equal steps for 10, 100, 1000, … */
+export const CAPACITY_STEPS = 400;
+
+export function capacityMax(info: BufferInfo, capacity: number): number {
+  return 10 ** Math.ceil(Math.log10(Math.max(info.default_capacity * 20, capacity, 1000)));
+}
+
+export function toSlider(capacity: number, max: number): number {
+  return Math.round((Math.log(Math.max(1, capacity)) / Math.log(max)) * CAPACITY_STEPS);
+}
+
+export function fromSlider(position: number, max: number): number {
+  const exact = Math.exp((position / CAPACITY_STEPS) * Math.log(max));
+  // Round to two significant digits, so the slider lands on numbers one would type.
+  const unit = 10 ** Math.max(0, Math.floor(Math.log10(exact)) - 1);
+  return Math.max(1, Math.round(exact / unit) * unit);
 }

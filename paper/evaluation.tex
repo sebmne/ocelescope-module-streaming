@@ -1,0 +1,213 @@
+\section{Evaluation}
+\label{sec:evaluation}
+
+The quality of a model discovered by $A_{\mi{ocpt}}$ depends on the capacity and
+the heuristic of each of its buffers.
+Since the sizes of the buffers differ by orders of magnitude between logs and
+between buffers, fixed absolute capacities, as used by L\"oseke~\cite{Loeseke2025},
+do not allow comparing results across logs.
+Moreover, heuristics that keep statistics in private buffers use more memory than
+those that do not, so equal capacities do not mean equal memory.
+We therefore give each configuration a total memory budget, which is shared by
+all buffers including the private ones, and express it relative to the memory
+that the unbounded run needs.
+
+\subsection{Memory Budget}
+\label{sec:evaluation:budget}
+
+\begin{definition}[Memory]
+\label{def:memory}
+Let $B = (K, V, c, H)$ be a buffer whose heuristic
+$H = (P_1, \dots, P_m, h, u)$ has the private buffers $P_1, \dots, P_m$.
+The memory of $B$ is
+\[
+  \mi{mem}(B) = c + \sum_{j=1}^{m} \mi{mem}(P_j).
+\]
+The memory of a streaming algorithm $A = (B_1, \dots, B_n, \mi{upd}, \mi{emit})$ is
+$\mi{mem}(A) = \sum_{b=1}^{n} \mi{mem}(B_b)$.
+\end{definition}
+
+Since every chain of private buffers is finite (Definition~\ref{def:heuristic}),
+$\mi{mem}$ is well-defined.
+It counts entries, which is the unit in which the capacities bound
+the state (Section~\ref{sec:framework:algorithms}).
+By Table~\ref{tab:heuristics} and Definition~\ref{def:lifecycle}, a buffer with
+capacity $c$ has the memory
+\[
+  \mi{mem}(B) =
+  \begin{cases}
+    c & \text{for random replacement,}\\
+    2c & \text{for FIFO, LRU, LFU, and LFU-DA,}\\
+    2c + 2c_{\mi{hist}} & \text{for the lifecycle heuristic,}
+  \end{cases}
+\]
+since $P_{\mi{last}}$ uses random replacement and $P_{\mi{hist}}$ uses LFU.
+
+The reference for the budget is the run without evictions.
+We run $A$ on the stream $S$ with capacities that exceed the length of $S$, so
+that no buffer ever evicts.
+Its contents therefore do not depend on the heuristics.
+Let $b_b^i$ be the content of $B_b$ after the item at position $i$.
+The \emph{peak} of $B_b$ on $S$ and the \emph{reference memory} are
+\[
+  \pi_b = \max_{i} |\mi{dom}(b_b^i)|
+  \qquad\text{and}\qquad
+  M_{100} = \sum_{b=1}^{n} \pi_b.
+\]
+$M_{100}$ is the smallest memory with which random replacement never evicts.
+It does not depend on the heuristics, so it is a common reference for all of
+them.
+
+A buffer never needs more memory than it takes to hold its peak.
+Let $\nu_b$ be the memory of $B_b$ with the capacity $c = \pi_b$, with
+$c_{\mi{hist}} = \eta$ for the lifecycle heuristic (see below).
+We call $\nu_b$ the \emph{need} of $B_b$.
+
+\begin{definition}[Budgeted Configuration]
+\label{def:budget}
+Let $A$ be a streaming algorithm, $S$ a stream, $f > 0$ a budget fraction, and
+$H_1, \dots, H_n$ the heuristics of the buffers $B_1, \dots, B_n$ with the needs
+$\nu_1, \dots, \nu_n$.
+The total budget $M = f \cdot M_{100}$ is split by \emph{water-filling}:
+$B_b$ receives the budget
+\[
+  M_b = \min(\nu_b, \lambda),
+  \qquad\text{where}\qquad
+  \lambda = \max\Big\{\, \ell \ge 0 \;\Big|\; \sum_{b=1}^{n} \min(\nu_b, \ell) \le M \,\Big\}.
+\]
+The capacity $c_b$ of $B_b$ is the largest $c \ge 1$ with
+$\mi{mem}(B_b) \le M_b$, or $c_b = 1$ if there is none.
+For the lifecycle heuristic, the histogram first receives
+\[
+  c_{\mi{hist}} = \max\left(1,\ \min\left(\eta,\ \lfloor M_b / 4 \rfloor\right)\right),
+\]
+where $\eta$ is the number of distinct pairs of object types and activities in
+$S$.
+\end{definition}
+
+The level $\lambda$ is the same for all buffers: the budget is poured into all
+buffers at once, a buffer stops taking memory once it holds its need, and the
+rest is shared equally by the buffers that do not.
+If $M \ge \sum_b \nu_b$, then $\lambda = \max_b \nu_b$, so every buffer holds its
+peak and the run equals the run without evictions.
+The split has no parameter besides $f$, and no buffer loses memory when $f$
+grows.
+
+The split matters since the peaks of the buffers of one algorithm differ by
+orders of magnitude.
+For $A_{\mi{ocpt}}$ on the container logistics log, $B_{\mi{div}}$ peaks at
+36\,811 entries and $B_{\mi{start}}$ at 7.
+A split in proportion to the peaks, $M_b = f \cdot \pi_b$, would shrink every
+buffer by the same factor and leave $B_{\mi{arc}}$, $B_{\mi{start}}$,
+$B_{\mi{end}}$, and $B_{\mi{rel}}$ with one or two entries up to $f = 0.2$,
+although their peaks add up to 109 entries, about 0.2\,\% of $M_{100}$.
+Their entries are the model, so this split mainly measures how the budget is
+divided, not how well a heuristic chooses what to evict.
+Water-filling gives the small buffers their peaks first and lets the heuristics
+compete where memory is actually scarce.
+
+A heuristic with private buffers pays for them from the same budget.
+FIFO, LRU, LFU, and LFU-DA have the need $2\pi_b$ and reach a run without
+evictions only at $f = 2$, random replacement already at $f = 1$.
+A heuristic therefore only improves on random replacement at a given budget if
+its choice of what to evict makes up for the smaller capacity.
+
+The histogram of the lifecycle heuristic is the only private buffer whose
+capacity is not tied to the buffer it serves.
+It never needs more than $\eta$ entries, which is usually small.
+The cap of a quarter of the budget prevents it from taking up the whole budget at
+small fractions $f$.
+\todo{Decide whether the cap of $M_b/4$ stays or $c_{\mi{hist}} = \eta$ is
+used throughout.}
+
+Due to the rounding and the lower bound of~$1$, the memory actually used,
+$\mi{mem}(A)$, can differ from $M$.
+We report each run at its actual fraction $\mi{mem}(A) / M_{100}$.
+
+A different split of the budget among the buffers can yield better models.
+Which buffers deserve more memory is examined separately in
+Section~\ref{sec:evaluation:shapley}.
+
+\subsection{Quality Measures}
+\label{sec:evaluation:measures}
+
+We compare the final model of each run with the offline model of the same
+stream.
+As the stream could continue after its last item, the final model represents
+the model at an arbitrary point in time.
+
+\paragraph{Behavioral quality.}
+We compare the OCPTs by their footprints~\cite{vanDetten2026}, which yield a
+fitness and a precision for the control flow and for the multiplicities.
+Fitness corresponds to recall with the offline model as ground truth.
+For each category, $F_1$ is the harmonic mean of fitness and precision.
+L\"oseke~\cite{Loeseke2025} found that a structural comparison of discovered
+Petri nets is unreliable and suggested a behavioral one.
+The footprints are this behavioral comparison for OCPTs and are our main
+measure.
+
+\paragraph{Structural quality.}
+Following L\"oseke~\cite{Loeseke2025}, we additionally compare the intermediate
+structures with the offline ones, taking the offline structures as ground truth.
+For each component $X \in \{\mi{arc}, \mi{start}, \mi{end}, \mi{rel},
+\mi{con}, \mi{div}, \mi{def}\}$, let $X_{\mi{on}}$ and $X_{\mi{off}}$ be its
+online and offline sets.
+Then
+\[
+  P_X = \frac{|X_{\mi{on}} \cap X_{\mi{off}}|}{|X_{\mi{on}}|}
+  \qquad\text{and}\qquad
+  R_X = \frac{|X_{\mi{on}} \cap X_{\mi{off}}|}{|X_{\mi{off}}|},
+\]
+with $P_X = 1$ if $X_{\mi{on}} = \emptyset$ and $R_X = 1$ if
+$X_{\mi{off}} = \emptyset$.
+As in~\cite{Loeseke2025}, the precision $P$ and the recall $R$ are the means over
+all components, and the structural $F_1$ is their harmonic mean.
+This measure detects errors that the footprints miss when no cut applies and the
+inductive miner falls back to a flower model.
+We omit accuracy, since true negatives would have to be counted among all
+possible pairs, which makes accuracy close to~$1$ for almost any model.
+
+\paragraph{Premature evictions.}
+To explain the measures, we also report the fraction of evictions of
+$B_{\mi{obj}}$ that are premature (Definition~\ref{def:premature}).
+
+\subsection{Setup}
+\label{sec:evaluation:setup}
+
+For each log and each heuristic, we run $A_{\mi{ocpt}}$ for the budget fractions
+\[
+  f \in \{0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 1.5, 2\}.
+\]
+The grid is logarithmic since we expect the quality to decrease only once the
+budget is far below the peaks.
+It extends beyond $f = 1$, so that the heuristics with private buffers also reach
+their runs without evictions.
+In each configuration, all buffers use the same heuristic.
+The lifecycle heuristic needs the last activity of an object as its value, so it
+is only applicable to $B_{\mi{obj}}$; in its configuration, the other buffers use
+LRU as in Figure~\ref{fig:ocpt}.
+\todo{Fix $\rho$ for the lifecycle heuristic.}
+Random replacement is repeated with \todo{number} seeds, and we report the mean.
+The logs are \todo{logs}.
+
+By Section~\ref{sec:framework:ocpt}, a run without evictions yields the offline
+model.
+Thus, the curves of random replacement reach $F_1 = 1$ at $f = 1$, and those of
+FIFO, LRU, LFU, and LFU-DA at $f = 2$, which serves as a check of the
+implementation.
+The lifecycle heuristic additionally pays for its histogram and reaches this
+point slightly later.
+
+For each heuristic, we plot $F_1$ against the actual budget fraction on a
+logarithmic axis, with one curve per log.
+Since the fraction is relative to the peaks of each log, the curves of all logs
+share one axis, and their spread shows how much the effect of a heuristic depends
+on the log.
+The further left the drop of the curves, the better the heuristic uses its
+memory.
+
+\subsection{Contribution of the Buffers}
+\label{sec:evaluation:shapley}
+
+\todo{Second experiment: Shapley values of the buffers for the quality at a
+fixed budget.}

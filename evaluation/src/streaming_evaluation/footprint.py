@@ -16,7 +16,7 @@ from typing import Any
 
 from ocelescope_module_streaming.models import OCPT, OCPTNode
 
-DEFAULT_TOOL = Path(__file__).resolve().parents[5] / "tools" / "footprint" / "target" / "release" / "footprint"
+DEFAULT_TOOL = Path(__file__).resolve().parents[3] / "tools" / "footprint" / "target" / "release" / "footprint"
 
 _OPERATORS: dict[str, Any] = {
     "sequence": "Sequence",

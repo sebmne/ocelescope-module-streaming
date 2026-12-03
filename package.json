@@ -8,7 +8,7 @@
 		"add:backend": "node scripts/add-module.mjs backend",
 		"add:frontend": "node scripts/add-module.mjs frontend",
 		"sync": "pnpm run sync:backend && pnpm run sync:frontend",
-		"sync:backend": "uv sync",
+		"sync:backend": "uv sync --all-packages",
 		"sync:frontend": "pnpm install && pnpm run build:modules",
 		"build:modules": "pnpm -r --filter \"!@instance/app\" run build",
 		"dev": "pnpm run dev:backend & pnpm run dev:app",
@@ -19,6 +19,9 @@
 		"docker:down": "docker compose down",
 		"check:backend": "cd backend-modules/streaming && uv run ruff check && uv run pyright && uv run pytest -q",
 		"format:backend": "cd backend-modules/streaming && uv run ruff format && uv run ruff check --fix",
+		"check:evaluation": "cd evaluation && uv run --package ocelescope-streaming-evaluation ruff check && uv run --package ocelescope-streaming-evaluation pyright && uv run --package ocelescope-streaming-evaluation pytest -q",
+		"format:evaluation": "cd evaluation && uv run --package ocelescope-streaming-evaluation ruff format && uv run --package ocelescope-streaming-evaluation ruff check --fix",
+		"evaluate": "uv run --package ocelescope-streaming-evaluation streaming-eval run evaluation/experiments/budget_sweep.toml",
 		"check:frontend": "pnpm --filter @instance/streaming typecheck && pnpm --filter @instance/app typecheck"
 	}
 }

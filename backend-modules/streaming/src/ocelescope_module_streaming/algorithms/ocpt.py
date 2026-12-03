@@ -68,7 +68,7 @@ class OCPTParams(BaseModel):
 @register_algorithm
 class OnlineOCPT(StreamingAlgorithm[OCPT]):
     key = "ocpt"
-    label = "OCPT (A_ocpt)"
+    label = "Object-centric process tree (Mühlmeyer et al., 2026)"
     description = (
         "Object-centric process trees: A_df finds the directly-follows arcs, and two more buffers find convergence, "
         "divergence and deficiency. The tree is mined from the divergence-free directly-follows graph."

@@ -25,3 +25,6 @@ compose.override.yaml
 .ruff_cache/
 *.tsbuildinfo
 .claude/
+
+# Evaluation results (regenerate with `pnpm run evaluate`)
+evaluation/results/

@@ -150,6 +150,30 @@ def test_cache_heuristics_match_their_definition(name: str, seed: int) -> None:
             assert (evicted[0] if evicted else None) == expected
 
 
+@pytest.mark.parametrize("seed", range(4))
+def test_lfu_da_matches_its_definition_with_deletions_and_many_counts(seed: int) -> None:
+    # LFU-DA scores one key per count; this needs many counts, many keys entering at the same
+    # position (ties on f_k), deletions, and enough steps for its heaps to be rebuilt.
+    clock = Clock()
+    buffer = make_buffer("lfu_da", 40, clock)
+    records = Records()
+    buffer.listeners.append(records.listen)
+    rng = random.Random(seed)
+    hot = list(range(12))
+    for step in range(3000):
+        clock.advance()
+        for _ in range(rng.randrange(1, 7)):
+            key = rng.choice(hot) if rng.random() < 0.5 else rng.randrange(200)
+            if rng.random() < 0.08:
+                buffer.delete(key)
+                continue
+            expected = None
+            if key not in buffer and buffer.full:
+                expected = reference("lfu_da", records.insertions())
+            evicted = buffer.ins(key, None)
+            assert (evicted[0] if evicted else None) == expected, step
+
+
 def test_random_is_seeded_and_selects_buffered_keys() -> None:
     def evictions(seed: int) -> list[Any]:
         buffer = make_buffer("random", 4, seed=seed)

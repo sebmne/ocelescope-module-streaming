@@ -6,7 +6,14 @@ from ocelescope import OCEL
 from ocelescope.resource.default.petri_net import ArcType
 from support import EXAMPLE_KEY_ORDER, ITEM, LOG_PATH, ORDER, random_stream, running_example
 
-from ocelescope_module_streaming.algorithms import DirectlyFollows, LissOCDFG, LissOCPN, LissTotem
+from ocelescope_module_streaming.algorithms import (
+    DirectlyFollows,
+    DirectlyFollowsPrime,
+    LissOCDFG,
+    LissOCPN,
+    LissTotem,
+    OnlineOCPT,
+)
 from ocelescope_module_streaming.framework import (
     ALGORITHMS,
     HEURISTICS,
@@ -14,6 +21,7 @@ from ocelescope_module_streaming.framework import (
     HeuristicConfig,
     InvalidConfig,
     Run,
+    StreamingAlgorithm,
     run,
 )
 from ocelescope_module_streaming.models import OCPetriNet, Totem, ocdfg_elements
@@ -40,7 +48,7 @@ def lru(capacity: int) -> BufferConfig:
 
 
 def test_algorithms_are_registered() -> None:
-    assert {"df", "liss_ocdfg", "liss_ocpn", "liss_totem", "ocpt"} <= set(ALGORITHMS)
+    assert set(ALGORITHMS) == {"liss_ocdfg", "liss_ocpn", "liss_totem", "ocpt"}
     assert {"fifo", "lru", "lfu", "lfu_da", "random", "lifecycle"} <= set(HEURISTICS)
 
 
@@ -318,10 +326,11 @@ def ocel():
     log.close()
 
 
-@pytest.mark.parametrize("key", ["df", "df_prime", "liss_ocdfg", "liss_ocpn", "liss_totem", "ocpt"])
+@pytest.mark.parametrize(
+    "cls", [DirectlyFollows, DirectlyFollowsPrime, LissOCDFG, LissOCPN, LissTotem, OnlineOCPT], ids=lambda c: c.key
+)
 @pytest.mark.parametrize("heuristic", ["fifo", "lru", "lfu", "lfu_da", "random", "lifecycle"])
-def test_replays_stay_within_their_capacities(ocel: OCEL, key: str, heuristic: str) -> None:
-    cls = ALGORITHMS[key]
+def test_replays_stay_within_their_capacities(ocel: OCEL, cls: type[StreamingAlgorithm], heuristic: str) -> None:
     buffers = {}
     for spec in cls.buffer_specs:
         name = heuristic if spec.lifecycle_values or heuristic != "lifecycle" else "lru"

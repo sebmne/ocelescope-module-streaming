@@ -90,7 +90,7 @@ class TotemParams(CouplingParams):
 @register_algorithm
 class LissTotem(StreamingAlgorithm[Totem]):
     key = "liss_totem"
-    label = "TOTeM (Liss et al.)"
+    label = "Temporal object type model (Liss et al., 2025)"
     description = (
         "The streaming TOTeM of Liss et al. (2025): lifespans of objects, and rows for related object pairs and "
         "for the event cardinalities of each event. The model computes temporal relations and cardinalities "

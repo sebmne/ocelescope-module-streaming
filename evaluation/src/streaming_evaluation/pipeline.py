@@ -1,0 +1,189 @@
+"""The budget sweep of one workpiece (S, A, H): a stream, an algorithm and a heuristic.
+
+1. The unbounded run of A on S gives the peak of every buffer and M_100, their sum. Its model is
+   also compared with the offline model, which shows the error the algorithm makes by design,
+   independent of evictions.
+2. For every budget fraction f (and every seed of a randomized heuristic), the budget f * M_100 is
+   allocated to the buffers (`budget.allocate`), A runs on S, and its observation is compared with
+   the offline one.
+
+The baseline of step 1 depends only on (S, A), so it is cached per process and shared by all
+heuristics.
+"""
+
+import time
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
+from functools import cache
+from typing import Any
+
+from ocelescope_module_streaming.framework import (
+    BufferConfig,
+    BufferMonitor,
+    HeuristicConfig,
+    Run,
+    StreamingAlgorithm,
+    algorithm_class,
+)
+from ocelescope_module_streaming.stream import StreamItem
+
+from streaming_evaluation.budget import Split, StreamFacts, allocate
+from streaming_evaluation.config import AlgorithmSpec, HeuristicSpec
+from streaming_evaluation.logs import LogEntry, load_stream
+from streaming_evaluation.scores import Measures
+from streaming_evaluation.targets import Target, target_for
+
+
+@dataclass(frozen=True, slots=True)
+class Workpiece:
+    """A stream S, an algorithm A and a heuristic H that serves all buffers of A."""
+
+    log: LogEntry
+    algorithm: AlgorithmSpec
+    heuristic: HeuristicSpec
+
+    @property
+    def name(self) -> str:
+        return f"{self.log.key}__{self.algorithm.name}__{self.heuristic.title}"
+
+
+@dataclass(frozen=True, slots=True)
+class RunResult:
+    """One run of a workpiece and its measures.
+
+    Attributes:
+        fraction: The budget fraction f, or None for the unbounded run.
+        seed: The seed of a randomized heuristic.
+        memory: mem(A), the memory the run actually had; None for the unbounded run.
+        reference_memory: M_100.
+        capacities: The capacity of every buffer; empty for the unbounded run.
+        measures: The comparison with the offline model and the counts of every buffer.
+        seconds: The duration of the run and the comparison.
+    """
+
+    fraction: float | None
+    seed: int | None
+    memory: float | None
+    reference_memory: int
+    capacities: dict[str, int]
+    measures: Measures
+    seconds: float
+
+    @property
+    def memory_fraction(self) -> float | None:
+        """The memory relative to M_100, at which the run is plotted."""
+        if self.memory is None:
+            return None
+        return self.memory / self.reference_memory if self.reference_memory else 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class Baseline:
+    """What the unbounded run of A on S and the offline miner yield.
+
+    Attributes:
+        peaks: The peak of every buffer of A.
+        reference: The offline observation.
+        facts: What budget rules need to know about S.
+        unbounded: The result of the unbounded run.
+    """
+
+    peaks: dict[str, int]
+    reference: Any
+    facts: StreamFacts
+    unbounded: RunResult = field(compare=False)
+
+    @property
+    def reference_memory(self) -> int:
+        return sum(self.peaks.values())
+
+
+def stream_of(log: LogEntry, algorithm: AlgorithmSpec) -> Sequence[StreamItem]:
+    return load_stream(log.path, algorithm_class(algorithm.key).stream)
+
+
+def create(algorithm: AlgorithmSpec, buffers: dict[str, BufferConfig] | None = None) -> StreamingAlgorithm[Any]:
+    """A with the given buffers, or unbounded without them."""
+    cls = algorithm_class(algorithm.key)
+    return cls(buffers, algorithm.params, unbounded=buffers is None)
+
+
+def evaluate(
+    algorithm: StreamingAlgorithm[Any], stream: Sequence[StreamItem], target: Target[Any], reference: Any
+) -> tuple[Measures, dict[str, int]]:
+    """Runs the algorithm on the stream and compares its observation with the reference.
+
+    Returns:
+        The measures, including the evictions and premature evictions of every buffer of the
+        algorithm (`evictions.<buffer>`, `premature.<buffer>`), and the peak of every buffer.
+    """
+    monitor = BufferMonitor(algorithm)
+    Run(algorithm).feed(stream)
+    measures = target.compare(target.observe(algorithm), reference)
+    for name in algorithm.buffers:
+        stats = monitor.stats[name]
+        measures[f"evictions.{name}"] = stats.evictions
+        measures[f"premature.{name}"] = stats.premature
+    return measures, {name: monitor.stats[name].peak for name in algorithm.buffers}
+
+
+def compute_baseline(stream: Sequence[StreamItem], algorithm: AlgorithmSpec) -> Baseline:
+    """The baseline of (S, A)."""
+    target = target_for(algorithm.key)
+    started = time.perf_counter()
+    unbounded = create(algorithm)
+    reference = target.offline(stream, unbounded.params)
+    measures, peaks = evaluate(unbounded, stream, target, reference)
+    measures |= {f"peak.{name}": peak for name, peak in peaks.items()}
+    result = RunResult(None, None, None, sum(peaks.values()), {}, measures, time.perf_counter() - started)
+    return Baseline(peaks, reference, StreamFacts.of(stream), result)
+
+
+@cache
+def _baseline(log: LogEntry, algorithm: str) -> Baseline:
+    spec = AlgorithmSpec.model_validate_json(algorithm)
+    return compute_baseline(stream_of(log, spec), spec)
+
+
+def baseline(log: LogEntry, algorithm: AlgorithmSpec) -> Baseline:
+    """The baseline of (S, A) for a log; cached per process."""
+    return _baseline(log, algorithm.model_dump_json())
+
+
+def budgeted_runs(
+    stream: Sequence[StreamItem],
+    algorithm: AlgorithmSpec,
+    heuristic: HeuristicSpec,
+    base: Baseline,
+    fractions: Sequence[float],
+    fallback: HeuristicConfig,
+    split: Split = "water",
+) -> Iterator[RunResult]:
+    """One run per budget fraction and seed."""
+    target = target_for(algorithm.key)
+    specs = algorithm_class(algorithm.key).buffer_specs
+    for seed, config in heuristic.configs():
+        for fraction in fractions:
+            started = time.perf_counter()
+            allocation = allocate(specs, config, fallback, base.peaks, fraction, base.facts, split)
+            run = create(algorithm, allocation.buffers)
+            measures, _ = evaluate(run, stream, target, base.reference)
+            yield RunResult(
+                fraction=fraction,
+                seed=seed,
+                memory=run.memory,
+                reference_memory=base.reference_memory,
+                capacities={name: buffer.capacity for name, buffer in allocation.buffers.items()},
+                measures=measures,
+                seconds=time.perf_counter() - started,
+            )
+
+
+def sweep(
+    workpiece: Workpiece, fractions: Sequence[float], fallback: HeuristicConfig, split: Split = "water"
+) -> list[RunResult]:
+    """The unbounded run of the workpiece, then one run per budget fraction and seed."""
+    base = baseline(workpiece.log, workpiece.algorithm)
+    stream = stream_of(workpiece.log, workpiece.algorithm)
+    runs = budgeted_runs(stream, workpiece.algorithm, workpiece.heuristic, base, fractions, fallback, split)
+    return [base.unbounded, *runs]

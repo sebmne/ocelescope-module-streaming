@@ -12,7 +12,6 @@ from pydantic import BaseModel, Field, ValidationError
 
 import ocelescope_module_streaming.algorithms  # noqa: F401  (registers algorithms and heuristics)
 from ocelescope_module_streaming.api.catalog import Catalog, algorithm_infos, heuristic_infos
-from ocelescope_module_streaming.api.presets import PRESETS
 from ocelescope_module_streaming.api.replay import (
     REPLAYS,
     Replay,
@@ -28,9 +27,9 @@ from ocelescope_module_streaming.stream.ocel import ocel_stream, stream_length
 router = APIRouter()
 
 
-@router.get("/catalog", operation_id="getCatalog", summary="Algorithms, heuristics and presets")
+@router.get("/catalog", operation_id="getCatalog", summary="Algorithms and heuristics")
 def get_catalog() -> Catalog:
-    return Catalog(algorithms=algorithm_infos(), heuristics=heuristic_infos(), presets=PRESETS)
+    return Catalog(algorithms=algorithm_infos(), heuristics=heuristic_infos())
 
 
 def session_source(session: Session, ocel_id: str):

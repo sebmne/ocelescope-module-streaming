@@ -10,11 +10,12 @@ deletes the key. Positions replace timestamps, and ties are broken by the fixed 
     FIFO       position of the first insertion      argmin p(k), O(ties)
     LRU        position of the last insertion       argmin p(k), O(ties)
     LFU        number of insertions                 argmin p(k), O(log c)
-    LFU-DA     both, as a pair (f_k, n_k)           argmin norm(f_k) + norm(n_k), O(c)
+    LFU-DA     both, as a pair (f_k, n_k)           argmin norm(f_k) + norm(n_k), O(d + log c)
     Random     --                                   seeded random key of dom(b), O(c)
 
 FIFO and LRU keep p in the order of the positions they store, so the keys with the least position
-come first; only these are compared in the key order. LFU indexes its keys by count.
+come first; only these are compared in the key order. LFU indexes its keys by count, and LFU-DA
+keeps the keys of each count by f_k, so that it scores only one key per distinct count d.
 """
 
 import heapq
@@ -169,8 +170,47 @@ class LFU(Heuristic[Any, Any]):
         return (self.count,)
 
 
+class _FirstHeap:
+    """The keys with one count n_k of LFU-DA, least f_k first and ties by the key order: a heap with
+    lazy removal. An entry (f, order, key) is current while the statistics of the key are (f, n);
+    the heap is rebuilt when it holds too many stale entries. It indexes the private buffer and holds
+    the same keys, so it does not count towards the memory."""
+
+    def __init__(self, count: int, stats: PrivateBuffer[Any, tuple[int, int]], order: KeyOrder) -> None:
+        self.count = count
+        self.stats = stats
+        self.order = order
+        self.members: set[Any] = set()
+        self._heap: list[tuple[int, Any, int, Any]] = []
+        # Keeps keys out of the comparison, which need not support it.
+        self._tiebreak = itertools.count()
+
+    def add(self, key: Any, first: int) -> None:
+        self.members.add(key)
+        heapq.heappush(self._heap, (first, self.order(key), next(self._tiebreak), key))
+
+    def discard(self, key: Any) -> None:
+        self.members.discard(key)
+        if len(self._heap) > 2 * len(self.members) + 16:
+            self._heap = [(self.stats[k][0], self.order(k), next(self._tiebreak), k) for k in self.members]
+            heapq.heapify(self._heap)
+
+    def least(self) -> tuple[int, Any]:
+        """The least f_k of the keys, and the least key with it."""
+        while True:
+            first, _, _, key = self._heap[0]
+            if key in self.members and self.stats.get(key) == (first, self.count):
+                return first, key
+            heapq.heappop(self._heap)
+
+
 @register_heuristic
 class LFUDA(Heuristic[Any, Any]):
+    """The score norm(f_k) + norm(n_k) is normalized over all buffered keys, so it has no fixed
+    order. Among the keys with the same count n_k, however, the one with the least f_k always has
+    the least score. The keys are therefore kept in one heap per count, and an eviction scores only
+    the least key of each count: O(d + log c) for d distinct counts instead of O(c)."""
+
     name = "lfu_da"
     label = "LFU-DA"
     description = (
@@ -184,23 +224,54 @@ class LFUDA(Heuristic[Any, Any]):
     ) -> None:
         super().__init__(capacity, clock, params, order)
         self.stats = PrivateBuffer[Any, tuple[int, int]]("first, count", capacity)
+        # The keys of `stats` by their count, derived from `stats`.
+        self._by_count: dict[int, _FirstHeap] = {}
+        # The greatest f_k, with lazy removal (negated for the min-heap).
+        self._latest: list[tuple[int, int, Any]] = []
+        self._tiebreak = itertools.count()
 
     def on_insert(self, key: Any, value: Any, position: int) -> None:
         first, count = self.stats.get(key, (position, 0))
+        if count:
+            self._unlink(key, count)
         self.stats.set(key, (first, count + 1))
+        bucket = self._by_count.get(count + 1)
+        if bucket is None:
+            bucket = self._by_count[count + 1] = _FirstHeap(count + 1, self.stats, self.order)
+        bucket.add(key, first)
+        if count == 0:
+            heapq.heappush(self._latest, (-first, next(self._tiebreak), key))
+            if len(self._latest) > 2 * len(self.stats) + 16:
+                self._latest = [(-f, next(self._tiebreak), k) for k, (f, _) in self.stats.items()]
+                heapq.heapify(self._latest)
 
     def on_evict(self, key: Any, value: Any, position: int) -> None:
-        self.stats.remove(key)
+        _, count = self.stats.remove(key)
+        self._unlink(key, count)
+
+    def _unlink(self, key: Any, count: int) -> None:
+        bucket = self._by_count[count]
+        bucket.discard(key)
+        if not bucket.members:
+            del self._by_count[count]
+
+    def _greatest_first(self) -> int:
+        while True:
+            negated, _, key = self._latest[0]
+            stats = self.stats.get(key)
+            if stats is not None and stats[0] == -negated:
+                return -negated
+            heapq.heappop(self._latest)
 
     def select(self, content: Mapping[Any, Any], position: int) -> Any:
-        entries = list(self.stats.items())
-        firsts = [first for _, (first, _) in entries]
-        counts = [count for _, (_, count) in entries]
-        first_low, first_span = min(firsts), max(firsts) - min(firsts)
-        count_low, count_span = min(counts), max(counts) - min(counts)
+        candidates = [(count, *bucket.least()) for count, bucket in self._by_count.items()]
+        first_low = min(first for _, first, _ in candidates)
+        first_span = self._greatest_first() - first_low
+        count_low = min(self._by_count)
+        count_span = max(self._by_count) - count_low
         best: list[Any] = []
         best_score = float("inf")
-        for key, (first, count) in entries:
+        for count, first, key in candidates:
             score = _norm(first, first_low, first_span) + _norm(count, count_low, count_span)
             if score < best_score:
                 best, best_score = [key], score

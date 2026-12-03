@@ -55,7 +55,7 @@ class OCPNParams(CouplingParams):
 @register_algorithm
 class LissOCPN(StreamingAlgorithm[OCPetriNet]):
     key = "liss_ocpn"
-    label = "OCPN (Liss et al.)"
+    label = "Object-centric Petri net (Liss et al., 2025)"
     description = (
         "The streaming object-centric Petri net of Liss et al. (2025): the buffers of their OC-DFG, and an "
         "event-activity buffer for the variable arcs. The inductive miner finds a net per object type, and the "

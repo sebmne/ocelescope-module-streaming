@@ -17,12 +17,15 @@ Buffered objects of an event are processed first, so that their entries are the 
 when new objects are inserted. A count in B_end that would drop to 0 is deleted instead, so B_end
 holds only end activities and the model is (dom(arc), dom(start), dom(end)). If arc, start and end
 never evict and no object is evicted prematurely, it equals the offline directly-follows model.
+
+A_df is not registered, so it cannot be chosen in the app: it is the example of the paper and the
+directly-follows part of A_ocpt, not an algorithm of its own.
 """
 
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
-from ocelescope_module_streaming.framework import Buffer, BufferSpec, StreamingAlgorithm, register_algorithm
+from ocelescope_module_streaming.framework import Buffer, BufferSpec, StreamingAlgorithm
 from ocelescope_module_streaming.models import DFG, build_ocdfg
 from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, TypedObject, tobj
 
@@ -74,7 +77,6 @@ def upd_df(buffers: Mapping[str, Buffer], activity: str, objects: Sequence[Typed
     return evicted
 
 
-@register_algorithm
 class DirectlyFollows(StreamingAlgorithm[DFG]):
     key = "df"
     label = "Directly-follows (A_df, our adaptation)"
