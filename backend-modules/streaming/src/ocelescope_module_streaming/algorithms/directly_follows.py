@@ -1,5 +1,11 @@
-"""The streaming directly-follows algorithm A_df of the paper (Example "Streaming Directly-Follows
-Algorithm" and Algorithm "upd of A_df").
+"""Our streaming directly-follows algorithm A_df (Example "Streaming Directly-Follows Algorithm" and
+Algorithm "upd of A_df" of our paper).
+
+It is our fixed-buffer adaptation of the directly-follows tracking of Mühlmeyer et al. (BPMW 2026,
+Section 3.1), who store the last activity of each object, and the arcs and start activities as sets
+without a size limit. They derive the end activities from the tracked objects. A_df counts them in
+B_end instead, where those of evicted objects remain until B_end evicts them. Fixed-size buffers
+are also used by Liss et al. (SMA4PM 2025), whose arc buffer holds single observations, not counts.
 
 Four buffers:
     obj    object -> (object type, last activity)
@@ -13,13 +19,12 @@ holds only end activities and the model is (dom(arc), dom(start), dom(end)). If 
 never evict and no object is evicted prematurely, it equals the offline directly-follows model.
 """
 
+from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
-from ocelescope import DirectlyFollowsGraph
-
 from ocelescope_module_streaming.framework import Buffer, BufferSpec, StreamingAlgorithm, register_algorithm
-from ocelescope_module_streaming.models import build_ocdfg
-from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, tobj
+from ocelescope_module_streaming.models import DFG, build_ocdfg
+from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, TypedObject, tobj
 
 
 class ObjectEntry(NamedTuple):
@@ -43,14 +48,40 @@ def dec(buffer: Buffer, key: object) -> None:
         buffer.ins(key, count - 1)
 
 
+def upd_df(buffers: Mapping[str, Buffer], activity: str, objects: Sequence[TypedObject]) -> list[str]:
+    """The function upd of A_df, for an event with the given activity and objects.
+
+    Returns:
+        The objects that were evicted from B_obj, which A_df does not need but A_ocpt does. An object
+        of the event can be among them, if it does not fit into B_obj together with the others.
+    """
+    b_obj, b_arc, b_start, b_end = (buffers[name] for name in ("obj", "arc", "start", "end"))
+    old = [o for o in objects if o.id in b_obj]
+    new = [o for o in objects if o.id not in b_obj]
+    evicted: list[str] = []
+    for o in old:
+        entry: ObjectEntry = b_obj[o.id]
+        inc(b_arc, (entry.activity, activity, o.type))
+        dec(b_end, (o.type, entry.activity))
+        inc(b_end, (o.type, activity))
+        b_obj.ins(o.id, ObjectEntry(o.type, activity))
+    for o in new:
+        inc(b_start, (o.type, activity))
+        inc(b_end, (o.type, activity))
+        removed = b_obj.ins(o.id, ObjectEntry(o.type, activity))
+        if removed is not None:
+            evicted.append(removed[0])
+    return evicted
+
+
 @register_algorithm
-class DirectlyFollows(StreamingAlgorithm[DirectlyFollowsGraph]):
+class DirectlyFollows(StreamingAlgorithm[DFG]):
     key = "df"
-    label = "Directly-follows (A_df)"
+    label = "Directly-follows (A_df, our adaptation)"
     description = (
-        "The directly-follows algorithm of the paper: counters for arcs, start and end activities, and an object "
-        "buffer with the last activity of each object. Exact if the counters never evict and no object is "
-        "evicted prematurely."
+        "Our fixed-buffer adaptation, based on the directly-follows tracking of Mühlmeyer et al. (2026): counters "
+        "for arcs, start and end activities, and an object buffer with the last activity of each object. Exact if "
+        "the counters never evict and no object is evicted prematurely."
     )
     model_label = "OC-DFG"
     stream = StreamOptions(events=True, o2o_updates=False, attribute_updates=False)
@@ -94,25 +125,10 @@ class DirectlyFollows(StreamingAlgorithm[DirectlyFollowsGraph]):
     )
 
     def upd(self, item: StreamItem) -> None:
-        if not isinstance(item.x, Event):
-            return
-        b_obj, b_arc, b_start, b_end = (self.buffers[name] for name in ("obj", "arc", "start", "end"))
-        a = item.x.activity
-        typed = tobj(item)
-        old = [o for o in typed if o.id in b_obj]
-        new = [o for o in typed if o.id not in b_obj]
-        for o in old:
-            entry: ObjectEntry = b_obj[o.id]
-            inc(b_arc, (entry.activity, a, o.type))
-            dec(b_end, (o.type, entry.activity))
-            inc(b_end, (o.type, a))
-            b_obj.ins(o.id, ObjectEntry(o.type, a))
-        for o in new:
-            inc(b_start, (o.type, a))
-            inc(b_end, (o.type, a))
-            b_obj.ins(o.id, ObjectEntry(o.type, a))
+        if isinstance(item.x, Event):
+            upd_df(self.buffers, item.x.activity, tobj(item))
 
-    def emit(self) -> DirectlyFollowsGraph:
+    def emit(self) -> DFG:
         return build_ocdfg(
             dict(self.buffers["arc"].items()), dict(self.buffers["start"].items()), dict(self.buffers["end"].items())
         )

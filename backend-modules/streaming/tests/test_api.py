@@ -63,6 +63,25 @@ def test_catalog_lists_algorithms_heuristics_and_presets(client: TestClient) -> 
     assert len(catalog["presets"]) == len(PRESETS)
 
 
+@pytest.mark.parametrize("key", list(ALGORITHMS))
+def test_couplings_refer_to_buffers_and_parameters(client: TestClient, key: str) -> None:
+    algorithm = next(a for a in client.get("/catalog").json()["algorithms"] if a["key"] == key)
+    buffers = {buffer["name"] for buffer in algorithm["buffers"]}
+    for coupling in algorithm["couplings"]:
+        assert {coupling["source"], coupling["target"]} <= buffers
+        if coupling["param"] is not None:
+            schema = algorithm["params_schema"]["properties"][coupling["param"]]
+            allowed = [True, False] if schema["type"] == "boolean" else schema["enum"]
+            assert coupling["values"] and all(value in allowed for value in coupling["values"])
+
+
+def test_couplings_of_a_ocpt(client: TestClient) -> None:
+    algorithm = next(a for a in client.get("/catalog").json()["algorithms"] if a["key"] == "ocpt")
+    assert [(c["source"], c["target"], c["param"]) for c in algorithm["couplings"]] == [
+        ("obj", "div", "coupled_removal"),
+    ]
+
+
 @pytest.mark.parametrize("preset", PRESETS, ids=lambda p: p.key)
 def test_presets_are_valid(client: TestClient, preset: Any) -> None:
     config = {"ocel_id": "log", "algorithm": preset.algorithm, "params": preset.params, "speed": 0}

@@ -8,7 +8,15 @@ def _buffer(capacity: int, heuristic: str = "fifo", **params: object) -> BufferC
     return BufferConfig(capacity=capacity, heuristic=HeuristicConfig(name=heuristic, params=dict(params)))
 
 
-LIFECYCLE = {"t_int": 200, "t_max": 2000, "c_hist": 100}
+LIFECYCLE = {"end_lifetime": 0.1, "c_hist": 100}
+
+_OCPT_BUFFERS = {
+    "arc": _buffer(1000, "lru"),
+    "start": _buffer(200, "lru"),
+    "end": _buffer(200, "lru"),
+    "rel": _buffer(500, "lru"),
+    "div": _buffer(1000, "lru"),
+}
 
 PRESETS: list[Preset] = [
     Preset(
@@ -24,6 +32,13 @@ PRESETS: list[Preset] = [
         description="The object buffer evicts with the lifecycle heuristic, the arc buffer with FIFO.",
         algorithm="liss_ocdfg",
         buffers={"objects": _buffer(125, "lifecycle", **LIFECYCLE), "arcs": _buffer(125)},
+    ),
+    Preset(
+        key="liss_ocpn_fifo",
+        label="OCPN (Liss et al.) · FIFO 125",
+        description="All three buffers of Liss et al.'s OCPN with capacity 125 and FIFO.",
+        algorithm="liss_ocpn",
+        buffers={name: _buffer(125) for name in ("objects", "arcs", "event_activity")},
     ),
     Preset(
         key="liss_totem_fifo",
@@ -52,7 +67,7 @@ PRESETS: list[Preset] = [
     ),
     Preset(
         key="df_lru",
-        label="Directly-follows (A_df) · LRU objects",
+        label="Directly-follows (A_df, our adaptation) · LRU objects",
         description="100 objects with LRU; the counters are large enough to never evict on small logs.",
         algorithm="df",
         buffers={
@@ -64,7 +79,7 @@ PRESETS: list[Preset] = [
     ),
     Preset(
         key="df_lifecycle",
-        label="Directly-follows (A_df) · lifecycle objects",
+        label="Directly-follows (A_df, our adaptation) · lifecycle objects",
         description="100 objects with the lifecycle heuristic; large counters with LRU.",
         algorithm="df",
         buffers={
@@ -73,5 +88,31 @@ PRESETS: list[Preset] = [
             "start": _buffer(200, "lru"),
             "end": _buffer(200, "lru"),
         },
+    ),
+    Preset(
+        key="df_prime_lifecycle",
+        label="Directly-follows (A_df') · lifecycle objects",
+        description="As A_df with the lifecycle heuristic, but ends are counted only when an object is evicted.",
+        algorithm="df_prime",
+        buffers={
+            "obj": _buffer(100, "lifecycle", **LIFECYCLE),
+            "arc": _buffer(1000, "lru"),
+            "start": _buffer(200, "lru"),
+            "end": _buffer(200, "lru"),
+        },
+    ),
+    Preset(
+        key="ocpt_lifecycle",
+        label="OCPT (A_ocpt) · lifecycle objects",
+        description="300 objects with the lifecycle heuristic and coupled removal from the divergence index.",
+        algorithm="ocpt",
+        buffers={**_OCPT_BUFFERS, "obj": _buffer(300, "lifecycle", **LIFECYCLE)},
+    ),
+    Preset(
+        key="ocpt_lru",
+        label="OCPT (A_ocpt) · LRU objects",
+        description="300 objects with LRU and coupled removal from the divergence index.",
+        algorithm="ocpt",
+        buffers={**_OCPT_BUFFERS, "obj": _buffer(300, "lru")},
     ),
 ]

@@ -6,7 +6,9 @@ description = "Object-centric process discovery on event streams with bounded bu
 authors = [{ name = "Menne, Sebastian" }]
 requires-python = ">=3.11"
 dependencies = [
+  "networkx>=3",
   "ocelescope-backend>=0.13.0",
+  "pm4py~=2.7.23",
 ]
 
 [dependency-groups]

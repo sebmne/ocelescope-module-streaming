@@ -146,8 +146,8 @@ where the key $x = h(b, \mathbf{p}, i)$ is \emph{evicted}, $h$ is the selection
 function of the heuristic $H$.
 \end{definition}
 
-% For a content $b$ with values in $\mathbb{N}$, let $b[k] = b(k)$ if
-% $k \in \mi{dom}(b)$ and $b[k] = 0$ otherwise.
+For a content $b$ with values in $\mathbb{N}$, let $b[k] = b(k)$ if
+$k \in \mi{dom}(b)$ and $b[k] = 0$ otherwise.
 
 \begin{definition}[Heuristic]
 \label{def:heuristic}
@@ -212,17 +212,17 @@ that exceeds its estimated lifetime the most.
 
 \begin{definition}[Lifecycle Heuristic]
 \label{def:lifecycle}
-Let $T_{\mi{int}}, T_{\max}, c_{\mi{hist}} \in \mathbb{N}$ with
-$T_{\mi{int}} < T_{\max}$ and $c_{\mi{hist}} \ge 1$, and let $c$ be the
-capacity of a buffer whose values are pairs $(\mi{ot}, a)$ of an object type
+Let $\rho \in (0, 1]$, let $c_{\mi{hist}} \in \mathbb{N}$ with
+$c_{\mi{hist}} \ge 1$, and let $c$ be the capacity of
+a buffer whose values are pairs $(\mi{ot}, a)$ of an object type
 and a last activity.
 The lifecycle heuristic is $H_{\mi{LC}} = (\la P_{\mi{last}}, P_{\mi{hist}} \ra,
 h, u)$ with the private buffers $P_{\mi{last}} = (K, \mathbb{N}, c, H_{\mi{RR}})$
 for the position of the last insertion of each object and
 $P_{\mi{hist}} = (\Utype \times \Uact, \mathbb{N}, c_{\mi{hist}}, H_{\mi{LFU}})$
 for a histogram of the values of evicted objects.
-On insertion, $u$ sets the position in $p_{\mi{last}}$, and on deletion, it
-deletes the object from $p_{\mi{last}}$.
+On insertion, $u$ sets the position in $p_{\mi{last}}$, and on deletion or
+eviction, it deletes the object from $p_{\mi{last}}$.
 On eviction of $(o, (\mi{ot}, a))$, it also inserts $(\mi{ot}, a)$ into
 $p_{\mi{hist}}$ with the count $p_{\mi{hist}}[(\mi{ot}, a)] + 1$.
 The selection function is
@@ -230,21 +230,37 @@ The selection function is
   h(b, (p_{\mi{last}}, p_{\mi{hist}}), i) = \arg\max_{o \in \mi{dom}(b)}
     \frac{i - p_{\mi{last}}(o)}{\mi{life}(b(o))},
 \]
-where $\mi{life}(\mi{ot}, a) \in [T_{\mi{int}} + 1, T_{\max}]$ is the delay
-after which~\cite{Muehlmeyer2026} evict an object of type $\mi{ot}$ with last
-activity $a$, given $n = \sum_{a' \in \Uact} p_{\mi{hist}}[(\mi{ot}, a')]$
-completed lifecycles of type $\mi{ot}$, of which $n_a = p_{\mi{hist}}[(\mi{ot},
-a)]$ end with $a$.
+with ties broken by the fixed order on the keys.
+Let $n = \sum_{a' \in \Uact} p_{\mi{hist}}[(\mi{ot}, a')]$ be the number of
+evicted objects of type $\mi{ot}$ in the histogram, of which
+$n_a = p_{\mi{hist}}[(\mi{ot}, a)]$ were evicted with last activity $a$.
+The expected lifetime $\mi{life}(\mi{ot}, a) \in (\rho, 1]$ is
+\[
+  \mi{life}(\mi{ot}, a) = \rho + (1 - \rho) \cdot 0.95^{\kappa / (1 - \kappa)},
+\]
+where $\kappa$ is the lower bound of the Beta-binomial credible interval
+of~\cite{Muehlmeyer2026} that $a$ ends a lifecycle of type $\mi{ot}$,
+\[
+  \kappa = \max\left(0,\ \frac{n_a + 1}{n + 2} -
+  \sqrt{\frac{(n_a + 1)(n - n_a + 1)}{(n + 2)^2 (n + 3)}}\right).
+\]
 \end{definition}
 
 The expected lifetime is short if $a$ often ends lifecycles of type
 $\mi{ot}$.
-A ratio above~$1$ means that an object has been inactive for longer than
-expected, and such objects are evicted first.
+The parameter $\rho$ is the lifetime after an activity that is sure to end a
+lifecycle, relative to an activity that never does.
+For $\rho = 1$, the last activity does not matter, and the heuristic is LRU.
+M\"uhlmeyer et al.~\cite{Muehlmeyer2026} measure lifetimes in items, between two
+thresholds $T_{\mi{hint}}$ and $T_{\max}$.
+Up to rounding, their lifetime is $T_{\max} \cdot \mi{life}(\mi{ot}, a)$ with
+$\rho = T_{\mi{hint}} / T_{\max}$.
+Since the selection only compares lifetimes with each other, the factor
+$T_{\max}$ does not affect it.
 In contrast to~\cite{Muehlmeyer2026}, nothing is evicted before a buffer is
 full, and the histogram has a fixed capacity, so the memory stays bounded.
 If the capacity covers all pairs of object types and activities, the histogram
-counts all evictions.
+counts all evictions, including premature ones.
 
 \subsection{Streaming Algorithms}
 \label{sec:framework:algorithms}
@@ -283,8 +299,13 @@ buffers, deletes these entries in $\mi{upd}$ after an eviction.
 
 \begin{example}[Streaming Directly-Follows Algorithm]
 \label{ex:dfg}
-The algorithm $A_{\mi{df}}$ is the directly-follows part
-of~\cite{Muehlmeyer2026}.
+We define $A_{\mi{df}}$, a directly-follows algorithm with fixed-size buffers.
+It adapts the directly-follows tracking of M\"uhlmeyer et
+al.~\cite{Muehlmeyer2026} and, like Liss et al.~\cite{Liss2025}, uses
+fixed-size buffers.
+Unlike M\"uhlmeyer et al., it stores counts for end activities, so the end
+activities of evicted objects remain available while their entries stay in
+$B_{\mi{end}}$.
 It has four buffers: $B_{\mi{obj}}$ maps each object to its type and last
 activity, $B_{\mi{arc}}$ counts arcs, $B_{\mi{start}}$ counts start activities,
 and $B_{\mi{end}}$ counts the objects ending with an activity.
@@ -380,14 +401,14 @@ contributes the same arc.
 The count of $o_2$ for the end activity $\mi{place}$ is never removed, but
 $o_3$ currently ends with $\mi{place}$ as well.
 
-The lifecycle heuristic with $T_{\mi{int}} = 200$, $T_{\max} = 2000$, and
-$c_{\mi{hist}} = 10$ behaves differently.
+The lifecycle heuristic with $\rho = 0.1$ and $c_{\mi{hist}} = 10$ behaves
+differently.
 At $s_7$, its histogram is still empty, so all objects have the same expected
-lifetime $1976$, and it evicts $o_2$ like LRU.
+lifetime $0.988$, and it evicts $o_2$ like LRU.
 This eviction records $\mi{place}$ as an end activity of orders, which lowers
 the confidence that $\mi{ship}$ ends an order.
-The expected lifetime of $o_1$ therefore rises to $1991$, while $i_1$ keeps
-$1976$.
+The expected lifetime of $o_1$ therefore rises to $0.995$, while $i_1$ keeps
+$0.988$.
 Both were last inserted at position~$5$, so $i_1$ has the larger ratio and is
 evicted instead of $o_1$.
 At $s_8$, the heuristic evicts $o_1$.
@@ -415,3 +436,124 @@ premature evictions once the buffers holding the model are large enough.
 In the following evaluation, we test several heuristics for online discovery
 algorithms and compare the resulting models to the offline discovery.
 Moreover, we compute the fraction of prematurely evicted keys.
+
+\subsection{Transferring the Online OCPT Discovery}
+\label{sec:framework:ocpt}
+
+M\"uhlmeyer et al.~\cite{Muehlmeyer2026} discover object-centric process trees
+(OCPTs) from a stream by maintaining a divergence-free directly-follows graph and the relations between activities and object types.
+We transfer their algorithm into our framework, since it does not bound its memory by a constant.
+Objects are evicted on a schedule, but any number of them can be tracked at the
+same time.
+Moreover, the divergence index, which stores the observed combinations of objects, only contains hashes, such that its entries cannot be synchronized to evicted objects.
+Figure~\ref{fig:ocpt} depicts the resulting algorithm $A_{\mi{ocpt}}$.
+Its directly-follows part is equal to $A_{\mi{df}}$ from Example~\ref{ex:dfg}.
+It keeps the idea of the original algorithm and differs in the following aspects.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+    buf/.style={draw, rounded corners, align=center, font=\scriptsize,
+                minimum width=#1, inner sep=2.5pt},
+    priv/.style={draw=gray, rounded corners, align=center, font=\scriptsize,
+                 text=black!70, minimum width=17mm, inner sep=2pt},
+    lbl/.style={font=\scriptsize, align=center},
+    >=stealth]
+  \node[buf=23mm, thick] (obj) at (0,0)
+    {$B_{\mi{obj}}$ (\textbf{Lifecycle})\\$o \mapsto (\mi{ot}, a_{\mi{last}})$\\
+     \emph{object tracking}};
+  \node[priv] (last) at (0.25,1.2)
+    {$P_{\mi{last}}$\\$o \mapsto$ position};
+  \node[priv] (hist) at (0.25,-1.2)
+    {$P_{\mi{hist}}$ (LFU)\\$(\mi{ot}, a) \mapsto$ count};
+  \node[buf=26mm] (arc) at (3.1,1.15)
+    {$B_{\mi{arc}}$ (LRU)\\$(a', a, \mi{ot}) \mapsto$ count\\\emph{DF arcs}};
+  \node[buf=26mm] (start) at (3.1,0)
+    {$B_{\mi{start}}$ (LRU)\\$(\mi{ot}, a) \mapsto$ count\\
+     \emph{start activities}};
+  \node[buf=26mm] (end) at (3.1,-1.15)
+    {$B_{\mi{end}}$ (LRU)\\$(\mi{ot}, a) \mapsto$ count\\
+     \emph{end activities}};
+  \node[buf=30mm] (rel) at (6.7,0.65)
+    {$B_{\mi{rel}}$ (LRU)\\$(a, \mi{ot}) \mapsto$ flags\\
+     \emph{rel., con., div., def.}};
+  \node[buf=30mm] (div) at (6.7,-0.85)
+    {$B_{\mi{div}}$ (LRU)\\$(a, \mi{ot}, O_{\mi{ot}}) \mapsto \eta(O)$\\
+     \emph{divergence index}};
+  \draw[rounded corners] (-1.4,-2.5) rectangle (8.5,2.4);
+  \draw (-1.17,1.72) to[out=90, in=180] (-1.05,1.8) -- (1.50,1.8)
+    to[out=0, in=270] (1.62,1.9) to[out=270, in=180] (1.75,1.8)
+    -- (4.30,1.8) to[out=0, in=90] (4.42,1.72);
+  \node[lbl] at (1.62,2.12) {\textbf{directly-follows graph} ($A_{\mi{df}}$)};
+  \draw (5.18,1.72) to[out=90, in=180] (5.30,1.8) -- (6.58,1.8)
+    to[out=0, in=270] (6.70,1.9) to[out=270, in=180] (6.82,1.8)
+    -- (8.10,1.8) to[out=0, in=90] (8.22,1.72);
+  \node[lbl] at (6.70,2.12) {\textbf{activity-type relations}};
+  \node[lbl] (item) at (-1.95,0) {item\\$s_i$};
+  \node[lbl] (emit) at (9.1,0) {$\mi{emit}$\\[1pt]OCPT};
+  \draw[->] (item) -- (-1.4,0);
+  \draw[->] (8.5,0) -- (emit);
+  \draw[->, gray] (last.south |- obj.north) -- (last.south);
+  \draw[->, gray, dashed, thick] (hist.north |- obj.south) -- (hist.north);
+  \draw[->] (div) -- node[lbl, right, inner sep=1.5pt] {div.} (rel);
+  \draw[->, dashed, thick] (obj.south) ++(-0.95,0) -- (-0.95,-2.05)
+    -- node[lbl, below, inner sep=1.5pt] {buffer synchronization: evicting $o$ deletes all
+       entries with $o \in O_{\mi{ot}}$} (6.7,-2.05) -- (div.south);
+\end{tikzpicture}
+\caption{Buffer topology of $A_{\mi{ocpt}}$ with the chosen heuristics.
+Dashed arrows show what happens when $B_{\mi{obj}}$ evicts an object $o$:
+$\mi{upd}$ synchronizes $B_{\mi{div}}$, and the lifecycle heuristic counts the
+value of $o$ in its histogram.
+The private buffers of the lifecycle heuristic are drawn in gray.
+LRU and LFU also have simple private buffers (Table~\ref{tab:heuristics}), which
+are omitted.
+$O$ are the objects of an event, $O_{\mi{ot}}$ those of type $\mi{ot}$, and
+$\eta$ is a hash function.}
+\label{fig:ocpt}
+\end{figure}
+
+\begin{description}
+  \item[Bounded state.] Each part of the state becomes a buffer.
+        Only $B_{\mi{obj}}$ uses the lifecycle heuristic, since only objects have
+        a lifecycle.
+        Arcs, start and end activities, and relations are evidence for the model
+        rather than entities that end, so they are evicted by recency.
+  \item[One eviction parameter.] The original schedule needs two thresholds,
+        $T_{\mi{hint}}$ and $T_{\max}$, since they determine at which point in
+        time an object is evicted.
+        In our framework, the capacity determines when to evict, and the
+        heuristic only decides which object.
+        For this decision, lifetimes are merely compared with each other, so their
+        absolute scale is irrelevant and only the ratio
+        $\rho = T_{\mi{hint}} / T_{\max}$ remains.
+        This streamlines the algorithm and leaves fewer parameters to tune.
+  \item[Buffer synchronization.] The divergence index stores the objects of the
+        respective type instead of their hash.
+        When $B_{\mi{obj}}$ evicts an object, all index entries containing it are
+        deleted.
+        Such an entry is only needed again if all of its objects recur in one
+        event, so the deletion is harmless unless the eviction was premature.
+        The lifecycle estimation thereby also manages the index, whose entries
+        have no last activity of their own.
+  \item[End activities.] The implementation provided alongside~\cite{Muehlmeyer2026} derives end activities from the
+        tracked objects and loses them with an eviction.
+        We count the last activities of both tracked and evicted objects in
+        $B_{\mi{end}}$.
+\end{description}
+
+The transfer makes every part of the state subject to a strict memory bound and to
+an exchangeable eviction strategy, which allows us to compare strategies for
+OCPT discovery on equal terms.
+As arcs, start, and end activities are counted, rare start and end activities,
+e.g., those caused by premature evictions, can additionally be filtered.
+
+Without this filter, $A_{\mi{ocpt}}$ still yields the same model as the offline
+discovery on the items processed so far if $B_{\mi{obj}}$ has no premature evictions
+and the other buffers evict nothing.
+
+A premature eviction adds false start and end activities, and through the
+synchronization, it can also hide divergence.
+Finally, the entries of $B_{\mi{div}}$ are no longer of constant size.
+An entry is only inserted if all objects in its key are in $B_{\mi{obj}}$, which limits its size to the capacity of $B_{\mi{obj}}$.
+In practice, we expect the keys to be much smaller, since an event typically
+involves only a few objects of the same type.

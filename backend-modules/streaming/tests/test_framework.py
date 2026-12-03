@@ -101,7 +101,7 @@ class Records:
 
     def insertions(self) -> dict[Any, list[tuple[int, Any]]]:
         """The insertions (position, value) of each buffered key since it entered."""
-        result: dict[Any, list[tuple[int, int, Any]]] = {}
+        result: dict[Any, list[tuple[int, Any]]] = {}
         for kind, key, value, position in self.records:
             if kind in ("evict", "del"):
                 result.pop(key, None)
@@ -165,7 +165,7 @@ class Seen(NamedTuple):
 
 
 def test_lifecycle_matches_its_definition() -> None:
-    params = LifecycleParams(t_int=5, t_max=60, c_hist=6)
+    params = LifecycleParams(end_lifetime=0.1, c_hist=6)
     clock = Clock()
     buffer = make_buffer("lifecycle", 6, clock, **params.model_dump())
     records = Records()
@@ -186,9 +186,9 @@ def test_lifecycle_matches_its_definition() -> None:
                     pair = (evicted.object_type, evicted.activity)
                     hist.ins(pair, hist.get(pair, 0) + 1)
 
-            def life(v: Seen, hist: Buffer[Any, Any] = hist) -> int:
+            def life(v: Seen, hist: Buffer[Any, Any] = hist) -> float:
                 n = sum(c for (ot, _), c in hist.items() if ot == v.object_type)
-                return expected_lifetime(hist.get((v.object_type, v.activity), 0), n, params)
+                return expected_lifetime(hist.get((v.object_type, v.activity), 0), n, params.end_lifetime)
 
             score = {k: (clock.position - r[-1][0]) / life(r[-1][1]) for k, r in insertions.items()}
             best = max(score.values())
@@ -199,13 +199,38 @@ def test_lifecycle_matches_its_definition() -> None:
             buffer.ins(key, value)
 
 
-def test_expected_lifetime_bounds() -> None:
-    params = LifecycleParams(t_int=200, t_max=2000)
-    assert expected_lifetime(0, 0, params) == 1976  # n = 0: pi = 1/2, kappa = 0.211
-    assert expected_lifetime(0, 100, params) == 2000  # never seen as an end activity: kappa = 0
-    assert expected_lifetime(10_000, 10_000, params) == 201  # always an end activity
+def test_expected_lifetime() -> None:
+    assert expected_lifetime(0, 0, 0.1) == pytest.approx(0.9877, abs=1e-4)  # n = 0: pi = 1/2, kappa = 0.211
+    assert expected_lifetime(0, 1000, 0.1) == pytest.approx(1)  # never seen as an end activity
+    assert expected_lifetime(10_000, 10_000, 0.1) == pytest.approx(0.1)  # always an end activity
     for n_a in range(0, 50, 7):
-        assert 201 <= expected_lifetime(n_a, 50, params) <= 2000
+        assert 0.1 < expected_lifetime(n_a, 50, 0.1) <= 1
+        assert expected_lifetime(n_a, 50, 1) == 1
+
+
+@pytest.mark.parametrize("n_a, n", [(0, 0), (0, 5), (3, 5), (90, 100), (500, 500)])
+def test_only_the_ratio_of_the_thresholds_of_muehlmeyer_et_al_matters(n_a: int, n: int) -> None:
+    # Their lifetime in items, T_hint + (T_max - T_hint) * 0.95^(kappa / (1 - kappa)), is T_max times ours.
+    mean = (n_a + 1) / (n + 2)
+    kappa = max(0.0, mean - ((n_a + 1) * (n - n_a + 1) / ((n + 2) ** 2 * (n + 3))) ** 0.5)
+    for t_hint, t_max in ((20, 200), (200, 2000), (2000, 20000)):
+        items = t_hint + (t_max - t_hint) * 0.95 ** (kappa / (1 - kappa))
+        assert items / t_max == pytest.approx(expected_lifetime(n_a, n, 0.1))
+
+
+@pytest.mark.parametrize("params", [{"z": 2}, {"t_int": 200}, {"end_lifetime": 0}, {"end_lifetime": 1.5}])
+def test_lifecycle_rejects_unknown_and_invalid_parameters(params: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        LifecycleParams.model_validate(params)
+
+
+def test_lifecycle_with_end_lifetime_1_is_lru() -> None:
+    clock, rng = Clock(), random.Random(3)
+    lifecycle, lru = make_buffer("lifecycle", 6, clock, end_lifetime=1), make_buffer("lru", 6, clock)
+    for _ in range(400):
+        clock.advance()
+        key, value = rng.randrange(20), Seen("t", rng.choice("xyz"))
+        assert lifecycle.ins(key, value) == lru.ins(key, value)
 
 
 def test_lifecycle_rejects_buffers_without_activities() -> None:
@@ -260,7 +285,7 @@ def test_running_example_with_lru() -> None:
 
 def test_running_example_with_the_lifecycle_heuristic() -> None:
     # The lifecycle heuristic also evicts o2 first, then i1 at s7 and o1 at s8.
-    config = HeuristicConfig(name="lifecycle", params={"t_int": 200, "t_max": 2000, "c_hist": 10})
+    config = HeuristicConfig(name="lifecycle", params={"end_lifetime": 0.1, "c_hist": 10})
     assert _bounded_run(config) == [(7, "o2"), (7, "i1"), (8, "o1")]
 
 

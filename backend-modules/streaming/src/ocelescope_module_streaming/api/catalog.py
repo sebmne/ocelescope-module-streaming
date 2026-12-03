@@ -36,12 +36,23 @@ class BufferInfo(BaseModel):
     holds_model: bool
 
 
+class CouplingInfo(BaseModel):
+    """What an algorithm does with the target buffer when the source buffer evicts an entry."""
+
+    source: str
+    target: str
+    label: str
+    param: str | None = Field(description="The parameter that enables the coupling; null if it is always on.")
+    values: list[bool | str] = Field(description="The values of the parameter that enable it.")
+
+
 class AlgorithmInfo(BaseModel):
     key: str
     label: str
     description: str
     model_label: str
     buffers: list[BufferInfo]
+    couplings: list[CouplingInfo]
     params_schema: dict[str, Any]
     default_params: dict[str, Any]
     stream: StreamOptions
@@ -99,6 +110,10 @@ def algorithm_infos() -> list[AlgorithmInfo]:
                     holds_model=spec.holds_model,
                 )
                 for spec in cls.buffer_specs
+            ],
+            couplings=[
+                CouplingInfo(source=c.source, target=c.target, label=c.label, param=c.param, values=list(c.values))
+                for c in cls.couplings
             ],
             params_schema=cls.Params.model_json_schema(),
             default_params=cls.Params().model_dump(),
