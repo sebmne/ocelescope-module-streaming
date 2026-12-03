@@ -58,7 +58,10 @@ def test_seeds_set_the_seed_parameter() -> None:
     assert [seed for seed, _ in HeuristicSpec(name="lru").configs()] == [None]
 
 
-def test_invalid_experiments_fail_before_running() -> None:
+def test_invalid_experiments_fail_before_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    from streaming_evaluation.targets import TARGETS
+
+    monkeypatch.delitem(TARGETS, "liss_ocpn")
     experiment = Experiment.model_validate(
         {
             "name": "invalid",

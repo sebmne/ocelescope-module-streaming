@@ -51,7 +51,11 @@ New logs are added to `data/event_logs.json`; `logs = "all"` picks them up.
 |---|---|---|
 | OCPT (`ocpt`) | DF² miner | footprint F1 of control flow and multiplicity; structural F1 of the DF² graph (edges, starts, ends) and relations (rel, con, div, def) |
 | OC-DFG (`liss_ocdfg`) | model definition of Liss et al. on all events | structural F1 of arcs, starts, ends |
+| OCPN (`liss_ocpn`) | Ocelescope's OCPN miner (van der Aalst and Berti) with the settings of Liss et al. | structural F1 of pairs (ot, a, b) joined by places of type ot and silent transitions, and variable arcs (ot, a) |
 | TOTeM (`liss_totem`) | definitions of Liss et al. on the whole stream | structural F1 of types, edges, and edges labelled with temporal relation, log and event cardinality |
+
+The unbounded OCPN differs from the offline one by design (see `targets/ocpn.py`), so its baseline
+is below 1; the report's unbounded table shows by how much.
 
 Structural precision and recall are the means over the components (Löseke 2025), and F1 is their
 harmonic mean. Each run also records the evictions and premature evictions of every buffer.

@@ -21,6 +21,10 @@ key = "liss_ocdfg"
 label = "OC-DFG (Liss)"
 
 [[algorithms]]
+key = "liss_ocpn"
+label = "OCPN (Liss)"
+
+[[algorithms]]
 key = "liss_totem"
 label = "TOTeM (Liss)"
 

@@ -167,6 +167,30 @@ inductive miner falls back to a flower model.
 We omit accuracy, since true negatives would have to be counted among all
 possible pairs, which makes accuracy close to~$1$ for almost any model.
 
+The OCPN of Liss et al.\ has no intermediate structures of its own, so we
+compare the nets themselves, again after L\"oseke~\cite{Loeseke2025}.
+Its offline model is the OCPN of van der Aalst and Berti~\cite{vanderAalst2020}
+as discovered by Ocelescope, with the settings of the streaming algorithm: no
+noise filtering, no fall-throughs, no strict sequence cut, and the same
+threshold for variable arcs.
+For an OCPN, we use two components.
+The pairs are the triples $(\mi{ot}, a, b)$ of an object type and two
+activities such that the net has a path from $a$ to $b$ whose inner nodes are
+places of type $\mi{ot}$ and silent transitions.
+The variable arcs are the pairs $(\mi{ot}, a)$ such that $a$ has a variable arc
+to or from a place of type $\mi{ot}$.
+Unlike for the other models, the unbounded run does not yield the offline model,
+for three reasons.
+First, Liss et al.\ apply the inductive miner to the directly-follows graph of
+each object type, Ocelescope to its flattened log, which holds more information.
+Second, the start and end activities of the OC-DFG of Liss et al.\ are derived
+from its arcs instead of the objects, so the miner works on a different graph.
+Third, Liss et al.\ compute the share of events with a single object of type
+$\mi{ot}$ among the events of $a$ that have objects of type $\mi{ot}$, whereas
+van der Aalst and Berti compute it among all events of $a$.
+The shares coincide if all events of an activity have objects of the same types.
+We report this difference with the results.
+
 \paragraph{Premature evictions.}
 To explain the measures, we also report the fraction of evictions of
 $B_{\mi{obj}}$ that are premature (Definition~\ref{def:premature}).
@@ -209,5 +233,86 @@ memory.
 \subsection{Contribution of the Buffers}
 \label{sec:evaluation:shapley}
 
-\todo{Second experiment: Shapley values of the buffers for the quality at a
-fixed budget.}
+The sweep shows how much quality a budget loses, but not which buffers lose it.
+Since the buffers interact, bounding one buffer at a time does not answer this:
+for $A_{\mi{ocpt}}$, an eviction from $B_{\mi{obj}}$ adds false entries to
+$B_{\mi{start}}$ and $B_{\mi{arc}}$, which only harms the model if those
+buffers keep them.
+We therefore split the loss among the buffers by their Shapley
+values~\cite{Shapley1953}, which average the effect of bounding a buffer over
+all combinations of the other buffers.
+
+Let $q(A, S)$ be the quality of the final model of a run of $A$ on $S$, i.e., the
+footprint $F_1$ of the control flow for $A_{\mi{ocpt}}$ and the structural $F_1$
+for the other algorithms (Section~\ref{sec:evaluation:measures}).
+
+\begin{definition}[Loss Game]
+\label{def:loss-game}
+Let $A$ be a streaming algorithm with the buffers $N = \{B_1, \dots, B_n\}$,
+$S$ a stream, $f > 0$ a budget fraction, and $H_1, \dots, H_n$ heuristics, and let
+$c_1, \dots, c_n$ be the capacities of the budgeted configuration
+(Definition~\ref{def:budget}).
+For a coalition $T \subseteq N$, let $A_T$ be $A$ in which every $B_b \in T$ has
+the capacity $c_b$ and every $B_b \notin T$ has a capacity that exceeds the
+length of $S$, all with their heuristics $H_b$.
+The \emph{loss} of $T$ is
+\[
+  L(T) = q(A_\emptyset, S) - q(A_T, S).
+\]
+The \emph{contribution} of $B_b$ to the loss is its Shapley value
+\[
+  \varphi_b = \sum_{T \subseteq N \setminus \{B_b\}}
+  \frac{|T|!\,(n - |T| - 1)!}{n!}
+  \big( L(T \cup \{B_b\}) - L(T) \big).
+\]
+\end{definition}
+
+A buffer is bounded together with the private buffers of its heuristic, so a
+heuristic with statistics is a part of the buffer it serves, not a player of its
+own.
+$A_\emptyset$ never evicts, so $L(\emptyset) = 0$, and $A_N$ is the budgeted
+configuration, so $L(N)$ is the loss that the sweep reports at $f$.
+By the efficiency of the Shapley value,
+\[
+  \sum_{b=1}^{n} \varphi_b = L(N),
+\]
+so the contributions split each point of a curve of the sweep among the buffers.
+Interactions are shared: if bounding $B_{\mi{obj}}$ only harms the model when
+$B_{\mi{start}}$ is bounded as well, both receive half of the loss they cause
+together.
+A buffer whose bound never changes the model has $\varphi_b = 0$, in particular
+one that reaches its capacity in no coalition.
+A buffer with $M_b = \nu_b$ holds its peak, but may still evict if other bounded
+buffers make it hold different keys.
+Contributions can be negative if bounding a buffer improves the model, for
+instance when evictions remove false entries that other evictions caused.
+
+The contribution says where the loss arises, but not where memory is best spent,
+since the buffers save very different amounts of memory by being bounded.
+For a buffer with $M_b < \nu_b$, we therefore also report its \emph{loss per
+entry}
+\[
+  \rho_b = \frac{\varphi_b}{\nu_b - \mi{mem}(B_b)},
+\]
+where $\mi{mem}(B_b)$ is its memory in the budgeted configuration.
+Water-filling gives all buffers below their need the same budget $\lambda$,
+regardless of $\rho_b$.
+If the losses per entry differ markedly, moving memory from the buffers with a
+small $\rho_b$ to those with a large one should improve the model at the same
+total budget.
+We test this by comparing water-filling with such a split at the same $M$.
+\todo{Define the split derived from $\rho_b$, e.g., one step of moving budget
+towards the largest $\rho_b$, or budgets in proportion to $\rho_b$.}
+
+\paragraph{Setup.}
+The algorithms have at most six buffers, so we compute the Shapley values
+exactly, which takes $2^n$ runs per log, heuristic, and fraction, i.e., $64$
+for $A_{\mi{ocpt}}$.
+We use the fractions \todo{e.g., $f \in \{0.01, 0.1, 0.5\}$}, at which the sweep
+shows a small, a medium, and almost no loss.
+For random replacement, $q(A_T, S)$ is the mean over the seeds, so the Shapley
+values are computed from mean qualities.
+We report $\varphi_b$ and $\rho_b$ per buffer, log, heuristic, and fraction.
+A shift of the contributions between heuristics shows where a heuristic makes a
+difference, e.g., whether the lifecycle heuristic reduces
+$\varphi_{\mi{obj}}$ while leaving the other contributions unchanged.

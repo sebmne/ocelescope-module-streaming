@@ -12,7 +12,7 @@ same kind of model). Importing this package registers the targets.
 """
 
 # Importing the modules registers their targets.
-from streaming_evaluation.targets import ocdfg, ocpt, totem  # noqa: E402, F401, I001
+from streaming_evaluation.targets import ocdfg, ocpn, ocpt, totem  # noqa: E402, F401, I001
 from streaming_evaluation.targets.registry import TARGETS, Target, UnknownTarget, register_target, target_for
 
 __all__ = ["TARGETS", "Target", "UnknownTarget", "register_target", "target_for"]

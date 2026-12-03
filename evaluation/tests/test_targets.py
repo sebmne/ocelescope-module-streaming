@@ -81,7 +81,7 @@ def test_the_offline_totem_of_the_running_example() -> None:
     assert edges[("order", "item")].event_cardinality == "0..1"
 
 
-def test_every_registered_algorithm_with_a_model_has_a_target() -> None:
-    assert set(TARGETS) == {"liss_ocdfg", "liss_totem", "ocpt"}
+def test_every_registered_algorithm_has_a_target() -> None:
+    assert set(TARGETS) == {"liss_ocdfg", "liss_ocpn", "liss_totem", "ocpt"}
     with pytest.raises(UnknownTarget):
-        target_for("liss_ocpn")
+        target_for("nope")

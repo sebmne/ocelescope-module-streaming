@@ -7,7 +7,7 @@ from ocelescope_module_streaming.stream import StreamItem, event
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "data" / "event_logs.json"
-LOG_PATH = ROOT / "data" / "event_logs" / "container_logistics.db"
+LOG_PATH = ROOT / "data" / "event_logs" / "logistics.db"
 
 ORDER, ITEM = "order", "item"
 
