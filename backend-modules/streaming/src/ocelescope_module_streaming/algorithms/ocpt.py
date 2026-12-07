@@ -87,6 +87,7 @@ class OnlineOCPT(StreamingAlgorithm[OCPT]):
             value="subset of {con, div, def}",
             default_capacity=500,
             holds_model=True,
+            model_sized=True,
         ),
         BufferSpec(
             "div",

@@ -1,0 +1,56 @@
+# The contribution of the stream-sized buffers to the loss (paper, Section "Contribution of the Buffers").
+# Every coalition of bounded stream-sized buffers runs at every level f, each buffer keeping f times its own
+# peak: at most 2^3 - 1 = 7 runs per log, heuristic, seed and level.
+# Run with: uv run --package ocelescope-streaming-evaluation streaming-eval run evaluation/experiments/shapley.toml
+
+name = "shapley"
+kind = "shapley"
+logs = ["container-logistics", "order-management", "procure-to-pay"]
+# The levels f, roughly evenly spaced on a log scale over the range in which the quality drops; the
+# report ranks the buffers by their mean contribution over these levels.
+fractions = [0.005, 0.01, 0.02, 0.05, 0.1]
+
+# Buffers that the heuristic of a workpiece cannot serve (lifecycle needs object types and activities).
+fallback = { name = "lru" }
+
+[[algorithms]]
+key = "ocpt"
+label = "A_ocpt"
+params = { coupled_removal = true }
+
+[[algorithms]]
+key = "liss_ocdfg"
+label = "OC-DFG (Liss)"
+
+[[algorithms]]
+key = "liss_ocpn"
+label = "OCPN (Liss)"
+
+[[algorithms]]
+key = "liss_totem"
+label = "TOTeM (Liss)"
+
+[[heuristics]]
+name = "fifo"
+label = "FIFO"
+
+[[heuristics]]
+name = "lru"
+label = "LRU"
+
+[[heuristics]]
+name = "lfu"
+label = "LFU"
+
+[[heuristics]]
+name = "lfu_da"
+label = "LFU-DA"
+
+[[heuristics]]
+name = "random"
+label = "Random"
+seeds = [0, 1, 2, 3, 4]
+
+[[heuristics]]
+name = "lifecycle"
+label = "Lifecycle"

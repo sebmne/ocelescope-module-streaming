@@ -16,13 +16,30 @@ algorithm A and a heuristic H that serves all buffers of A. For every workpiece:
    plus private buffers of the heuristic), and every buffer gets M_b = min(need_b, λ), with the
    highest level λ at which the budgets add up to at most M. Small buffers thus get their peaks
    first, and the large ones share the rest equally. The capacity of a buffer is the largest whose
-   memory fits into M_b; `split = "proportional"` gives M_b = f · peak_b instead. A runs on S,
-   and its final model is compared with the offline model.
+   memory fits into M_b. A runs on S, and its final model is compared with the offline model.
 3. **Report.** One figure per algorithm and measure, with a panel per heuristic and a line per log,
-   plotted against the memory the run actually had relative to M_100.
+   plotted against the memory the run actually had relative to M_100, from the full memory on the
+   left to the smallest budget on the right. Tables give the precision and recall (fitness for the
+   footprints) of the unbounded run, and of the budgeted runs at f = 0.1, 0.01 and 0.005 per
+   heuristic and log, as Liss et al. and Löseke report them.
 
 Buffers that H cannot serve (the lifecycle heuristic needs object types and activities) use the
 fallback heuristic of the experiment.
+
+An experiment with `kind = "shapley"` (`experiments/shapley.toml`) replaces step 2 with the loss
+game of the paper (Definition "Loss Game"); its `fractions` are the levels f. The players are the
+stream-sized buffers (`BufferSpec.model_sized` is false): A_ocpt has `obj` and `div`, the
+algorithms of Liss et al. all their buffers. At every level f, every coalition T of players is
+bounded: each of its buffers keeps max(1, ⌊f · peak⌋) entries, relative to its own peak in the
+unbounded run, together with the private buffers of its heuristic. All other buffers, the
+model-sized ones and the histogram of the lifecycle heuristic (η) included, never evict. There is no
+budget M and no water-filling. The loss L_f(T) is the drop of the first headline measure against the
+unbounded run, averaged over the seeds of a randomized heuristic. The run "shapley" holds the
+Shapley value of each player (`shapley.<buffer>`), which add up to `loss` = L_f(N), and the
+interaction of every pair (`interaction.<a>.<b>` = L_f({a, b}) − L_f({a}) − L_f({b})). That takes at
+most 7 bounded runs per level. The report shows the mean contributions over all levels (Definition
+"Mean Loss Game") as a beeswarm per algorithm (a row per buffer, a dot per heuristic and log), the
+mean interactions as a table, and the games of every level as tables.
 
 ## Usage
 
@@ -42,8 +59,15 @@ The output goes to `evaluation/results/<experiment>/`:
 - `runs/` — one Parquet file per workpiece
 - `results.parquet` — all runs of the experiment, one row per run and measure
 - `report.md` and `figures/` — the report, with every figure as PNG and PDF
+- `results.csv` — the same table as `results.parquet`, for analyses and plots of your own (see below)
 
-New logs are added to `data/event_logs.json`; `logs = "all"` picks them up.
+New logs are added to `data/event_logs.json` and named in the `logs` of an experiment. The
+experiments of the paper list their logs, so that a new log never joins them unnoticed.
+
+The BPI Challenge 2017 and 2019 logs run in an experiment of their own,
+`experiments/budget_sweep_bpic.toml`. A process keeps the stream of its workpiece, which takes up to
+10 GB for these logs, so the experiment sets `workers = 1`. `--workers` overrides the setting of an
+experiment; without either, every core runs a process.
 
 ## Measures
 
@@ -59,6 +83,26 @@ is below 1; the report's unbounded table shows by how much.
 
 Structural precision and recall are the means over the components (Löseke 2025), and F1 is their
 harmonic mean. Each run also records the evictions and premature evictions of every buffer.
+
+`results.csv` has one row per run and measure. The measures are:
+
+| Measure | Meaning |
+|---|---|
+| `structural.precision`, `structural.recall`, `structural.f1` | means over the components, and their F1 |
+| `precision.<component>`, `recall.<component>` | per component, e.g. `precision.edges` |
+| `footprint.<kind>.fitness`, `.precision`, `.f1` | OCPT only, `<kind>` is `control` or `multiplicity` |
+| `peak.<buffer>` | unbounded run only: the peak size of the buffer |
+| `evictions.<buffer>`, `premature.<buffer>` | evictions, and evictions whose key was inserted again later |
+
+A row's `run` is `unbounded` or `budgeted`; randomized heuristics have one row per `seed`. For
+example, with polars:
+
+```python
+import polars as pl
+
+runs = pl.read_csv("evaluation/results/budget_sweep/results.csv")
+recall = runs.filter(pl.col("run") == "budgeted", pl.col("measure") == "structural.recall")
+```
 
 ## Extending
 

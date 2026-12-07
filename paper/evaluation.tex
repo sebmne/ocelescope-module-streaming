@@ -124,8 +124,7 @@ Due to the rounding and the lower bound of~$1$, the memory actually used,
 $\mi{mem}(A)$, can differ from $M$.
 We report each run at its actual fraction $\mi{mem}(A) / M_{100}$.
 
-A different split of the budget among the buffers can yield better models.
-Which buffers deserve more memory is examined separately in
+Which buffers the quality depends on is examined separately in
 Section~\ref{sec:evaluation:shapley}.
 
 \subsection{Quality Measures}
@@ -234,85 +233,196 @@ memory.
 \label{sec:evaluation:shapley}
 
 The sweep shows how much quality a budget loses, but not which buffers lose it.
-Since the buffers interact, bounding one buffer at a time does not answer this:
-for $A_{\mi{ocpt}}$, an eviction from $B_{\mi{obj}}$ adds false entries to
-$B_{\mi{start}}$ and $B_{\mi{arc}}$, which only harms the model if those
-buffers keep them.
-We therefore split the loss among the buffers by their Shapley
-values~\cite{Shapley1953}, which average the effect of bounding a buffer over
-all combinations of the other buffers.
+To rank the buffers of an algorithm by how much its quality depends on them, we
+bound some buffers and leave the others unbounded.
+Since the buffers interact, bounding one buffer at a time does not suffice:
+when $B_{\mi{obj}}$ of $A_{\mi{ocpt}}$ evicts an object, the entries of the
+divergence index $B_{\mi{div}}$ that contain it are deleted
+(Section~\ref{sec:framework:ocpt}), so whether bounding $B_{\mi{div}}$ harms the
+model depends on whether $B_{\mi{obj}}$ is bounded as well.
+We therefore split the loss among the buffers by their Shapley values
+(Definition~\ref{def:shapley}), which average the effect of bounding a buffer
+over all combinations of the other buffers.
 
+\paragraph{Players.}
+Not every buffer is a sensible player.
+We distinguish the buffers by what their keys are made of.
+
+\begin{definition}[Model-Sized and Stream-Sized Buffers]
+\label{def:sized}
+A buffer $B = (K, V, c, H)$ is \emph{model-sized} if
+$K \subseteq (\Uact \cup \Utype)^k$ for some $k \ge 1$, i.e., its keys consist
+of activities and object types only.
+Otherwise, it is \emph{stream-sized}.
+\end{definition}
+
+On a stream $S$ with the activities $\mi{Act}(S)$ and the object types
+$\mi{Types}(S)$, a model-sized buffer never holds more than
+$(|\mi{Act}(S)| + |\mi{Types}(S)|)^k$ entries, however long $S$ is.
+For $A_{\mi{ocpt}}$, $B_{\mi{arc}}$, $B_{\mi{start}}$, $B_{\mi{end}}$, and
+$B_{\mi{rel}}$ are model-sized, and so is the histogram $P_{\mi{hist}}$ of the
+lifecycle heuristic.
+The keys of a stream-sized buffer contain objects, events, or positions of the
+stream, so it can grow with every item: $B_{\mi{obj}}$ and $B_{\mi{div}}$ of
+$A_{\mi{ocpt}}$, and all buffers of the algorithms of Liss et
+al.~\cite{Liss2025}, which store one row per observation and derive the model
+from these rows.
+The players are the stream-sized buffers, for three reasons.
+
+\begin{enumerate}
+  \item \emph{Only stream-sized buffers have to be bounded.}
+        A streaming algorithm must process an unbounded stream in bounded
+        memory.
+        A model-sized buffer is bounded by the activities and object types alone
+        and holds at most as many entries as the model it produces, which any
+        discovery algorithm has to keep.
+        A stream-sized buffer, in contrast, grows with the objects and events of
+        the stream, and only its capacity keeps the memory bounded.
+        The question of how much memory a buffer needs, and which heuristic uses
+        it best, thus only arises for stream-sized buffers.
+  \item \emph{Bounding a model-sized buffer has a foregone result.}
+        The entries of $B_{\mi{arc}}$, $B_{\mi{start}}$, $B_{\mi{end}}$, and
+        $B_{\mi{rel}}$ are the elements of the model of $A_{\mi{ocpt}}$.
+        Let $m_b$ be the number of entries of $B_b$ at the end of the run
+        without evictions.
+        With a capacity $c_b < m_b$, at least $m_b - c_b$ of these elements are
+        missing from the final model, whichever heuristic the buffer uses and
+        whatever the stream looks like.
+        The loss then mainly reflects the size of the component and its weight
+        in the quality measure, not the behaviour of the algorithm.
+        For a stream-sized buffer, the effect of an eviction is open: the
+        eviction of an object from $B_{\mi{obj}}$ only causes an error if it is
+        premature (Proposition~\ref{prop:exact}), and the eviction of a row of
+        Liss et al.\ only changes the model if the remaining rows no longer
+        yield the same elements.
+        Holding the model is thus not the criterion: the buffers of Liss et
+        al.\ hold the model, but are stream-sized and evict with an open result.
+  \item \emph{Model-sized buffers take negligible memory.}
+        On the container logistics log, the four model-sized buffers of
+        $A_{\mi{ocpt}}$ peak at 109 entries together, while $B_{\mi{obj}}$ and
+        $B_{\mi{div}}$ peak at 13\,882 and 36\,811 entries.
+        Bounding the model-sized buffers would save almost no memory.
+\end{enumerate}
+
+The model-sized buffers therefore keep a capacity that they never reach, in
+every run of the game.
+
+\paragraph{The game.}
+Every player is lowered relative to its own peak, so the budget split of
+Definition~\ref{def:budget} plays no role, and the levels are comparable across
+buffers and logs.
 Let $q(A, S)$ be the quality of the final model of a run of $A$ on $S$, i.e., the
 footprint $F_1$ of the control flow for $A_{\mi{ocpt}}$ and the structural $F_1$
 for the other algorithms (Section~\ref{sec:evaluation:measures}).
 
 \begin{definition}[Loss Game]
 \label{def:loss-game}
-Let $A$ be a streaming algorithm with the buffers $N = \{B_1, \dots, B_n\}$,
-$S$ a stream, $f > 0$ a budget fraction, and $H_1, \dots, H_n$ heuristics, and let
-$c_1, \dots, c_n$ be the capacities of the budgeted configuration
-(Definition~\ref{def:budget}).
-For a coalition $T \subseteq N$, let $A_T$ be $A$ in which every $B_b \in T$ has
-the capacity $c_b$ and every $B_b \notin T$ has a capacity that exceeds the
-length of $S$, all with their heuristics $H_b$.
-The \emph{loss} of $T$ is
+Let $A$ be a streaming algorithm, $S$ a stream, $H_1, \dots, H_n$ the
+heuristics of the buffers $B_1, \dots, B_n$ of $A$, with the peaks
+$\pi_1, \dots, \pi_n$ on $S$, and $0 < f \le 1$ a level.
+Let $N$ be the set of the stream-sized buffers of $A$.
+For a coalition $T \subseteq N$, let $A^f_T$ be $A$ in which every
+$B_b \in T$ has the capacity
 \[
-  L(T) = q(A_\emptyset, S) - q(A_T, S).
+  c_b = \max(1, \lfloor f \cdot \pi_b \rfloor)
 \]
-The \emph{contribution} of $B_b$ to the loss is its Shapley value
+and every other buffer has a capacity that it never reaches on $S$, all with
+their heuristics $H_b$.
+The private buffers of $H_b$ have the capacity $c_b$, except for the histogram
+of the lifecycle heuristic, which has the capacity $\eta$.
+The \emph{loss} of $T$ at $f$ is
 \[
-  \varphi_b = \sum_{T \subseteq N \setminus \{B_b\}}
-  \frac{|T|!\,(n - |T| - 1)!}{n!}
-  \big( L(T \cup \{B_b\}) - L(T) \big).
+  L_f(T) = q(A^f_\emptyset, S) - q(A^f_T, S).
 \]
+The \emph{contribution} of $B_b \in N$ at $f$ is its Shapley value
+$\varphi_b(f) = \varphi_{B_b}(L_f)$ in the game $(N, L_f)$.
 \end{definition}
 
 A buffer is bounded together with the private buffers of its heuristic, so a
 heuristic with statistics is a part of the buffer it serves, not a player of its
 own.
-$A_\emptyset$ never evicts, so $L(\emptyset) = 0$, and $A_N$ is the budgeted
-configuration, so $L(N)$ is the loss that the sweep reports at $f$.
+The histogram is model-sized and therefore not bounded.
+$A^f_\emptyset$ never evicts, so $L_f(\emptyset) = 0$, and $(N, L_f)$ is a
+cooperative game.
 By the efficiency of the Shapley value,
 \[
-  \sum_{b=1}^{n} \varphi_b = L(N),
+  \sum_{B_b \in N} \varphi_b(f) = L_f(N),
 \]
-so the contributions split each point of a curve of the sweep among the buffers.
-Interactions are shared: if bounding $B_{\mi{obj}}$ only harms the model when
-$B_{\mi{start}}$ is bounded as well, both receive half of the loss they cause
-together.
-A buffer whose bound never changes the model has $\varphi_b = 0$, in particular
-one that reaches its capacity in no coalition.
-A buffer with $M_b = \nu_b$ holds its peak, but may still evict if other bounded
-buffers make it hold different keys.
+the loss when all stream-sized buffers keep a fraction $f$ of their peaks.
+A buffer whose bound never changes the model has $\varphi_b(f) = 0$.
 Contributions can be negative if bounding a buffer improves the model, for
 instance when evictions remove false entries that other evictions caused.
 
-The contribution says where the loss arises, but not where memory is best spent,
-since the buffers save very different amounts of memory by being bounded.
-For a buffer with $M_b < \nu_b$, we therefore also report its \emph{loss per
-entry}
+\paragraph{Interactions.}
+The Shapley value shares the effect of an interaction equally among the buffers
+involved, so the contributions do not show it.
+Since the algorithms have at most three players, we also report the
+\emph{interaction} of every pair of players,
 \[
-  \rho_b = \frac{\varphi_b}{\nu_b - \mi{mem}(B_b)},
+  I_f(a, b) = L_f(\{B_a, B_b\}) - L_f(\{B_a\}) - L_f(\{B_b\}).
 \]
-where $\mi{mem}(B_b)$ is its memory in the budgeted configuration.
-Water-filling gives all buffers below their need the same budget $\lambda$,
-regardless of $\rho_b$.
-If the losses per entry differ markedly, moving memory from the buffers with a
-small $\rho_b$ to those with a large one should improve the model at the same
-total budget.
-We test this by comparing water-filling with such a split at the same $M$.
-\todo{Define the split derived from $\rho_b$, e.g., one step of moving budget
-towards the largest $\rho_b$, or budgets in proportion to $\rho_b$.}
+If $I_f(a, b) > 0$, bounding both buffers costs more than the sum of bounding
+each, e.g., because the evictions of one make the evictions of the other
+premature.
+If $I_f(a, b) < 0$, the losses overlap or one bound mitigates the other, as can
+be expected for $B_{\mi{obj}}$ and $B_{\mi{div}}$ of $A_{\mi{ocpt}}$, where an
+eviction from $B_{\mi{obj}}$ also removes entries from $B_{\mi{div}}$.
+For two players, $\varphi_a(f) = L_f(\{B_a\}) + I_f(a, b)/2$.
+
+\paragraph{Mean over the levels.}
+A contribution belongs to one level: at a high level, no buffer evicts much and
+all contributions are close to~$0$, while at a low one, the buffers whose
+working set is far below their peak dominate.
+To rank the buffers of an algorithm independently of a single level, we average
+the game over several levels.
+
+\begin{definition}[Mean Loss Game]
+\label{def:mean-loss-game}
+Let $A$, $S$, $H_1, \dots, H_n$, and $N$ be as in
+Definition~\ref{def:loss-game}, and let $F \subseteq (0, 1]$ be a nonempty
+finite set of levels.
+The \emph{mean loss} of a coalition $T \subseteq N$ is
+\[
+  \bar{L}(T) = \frac{1}{|F|} \sum_{f \in F} L_f(T),
+\]
+and the \emph{mean contribution} of $B_b \in N$ is its Shapley value
+$\bar{\varphi}_b = \varphi_{B_b}(\bar{L})$ in the game $(N, \bar{L})$.
+\end{definition}
+
+Since the Shapley value is linear in the game,
+\[
+  \bar{\varphi}_b = \frac{1}{|F|} \sum_{f \in F} \varphi_b(f),
+\]
+so the mean contributions follow from the games at the single levels without
+further runs.
+By efficiency, they add up to $\bar{L}(N)$.
+If the levels of $F$ are spaced evenly on a logarithmic scale, $\bar{L}(N)$
+approximates the area between the quality of the unbounded run and the curve of
+$q(A^f_N, S)$ over $f$ on a logarithmic axis, divided by the width of the range.
+The mean contribution of a buffer is thus its share of the quality that is lost
+over $F$.
+The mean interaction $\bar{I}(a, b)$ is the mean of $I_f(a, b)$ over $F$.
+Levels at which no buffer evicts add $0$ to every mean contribution, but dilute
+it, so $F$ should cover the range in which the quality drops.
 
 \paragraph{Setup.}
-The algorithms have at most six buffers, so we compute the Shapley values
-exactly, which takes $2^n$ runs per log, heuristic, and fraction, i.e., $64$
-for $A_{\mi{ocpt}}$.
-We use the fractions \todo{e.g., $f \in \{0.01, 0.1, 0.5\}$}, at which the sweep
-shows a small, a medium, and almost no loss.
-For random replacement, $q(A_T, S)$ is the mean over the seeds, so the Shapley
+The algorithms have two or three stream-sized buffers, so we compute the Shapley
+values exactly, which takes at most $2^3 - 1 = 7$ bounded runs per log,
+heuristic, and level.
+We use the levels $F = $ \todo{e.g., $\{0.005, 0.01, 0.02, 0.05, 0.1\}$},
+roughly evenly spaced on a logarithmic scale.
+For random replacement, $q(A^f_T, S)$ is the mean over the seeds, so the Shapley
 values are computed from mean qualities.
-We report $\varphi_b$ and $\rho_b$ per buffer, log, heuristic, and fraction.
+
+To rank the buffers of each algorithm, we plot the mean contributions
+$\bar{\varphi}_b$ as a beeswarm: one row per stream-sized buffer, ordered by the
+mean of $|\bar{\varphi}_b|$ over all logs and heuristics, and one point per log
+and heuristic.
+A buffer whose points lie far from~$0$ for all logs and heuristics matters for
+the algorithm as such; one with a few outlying points matters only for some logs
+or heuristics.
+The mean interactions $\bar{I}(a, b)$ are given in a table per algorithm, and
+$\varphi_b(f)$ per buffer, log, heuristic, and level in the appendix.
 A shift of the contributions between heuristics shows where a heuristic makes a
 difference, e.g., whether the lifecycle heuristic reduces
-$\varphi_{\mi{obj}}$ while leaving the other contributions unchanged.
+$\bar{\varphi}_{\mi{obj}}$ while leaving $\bar{\varphi}_{\mi{div}}$ unchanged.

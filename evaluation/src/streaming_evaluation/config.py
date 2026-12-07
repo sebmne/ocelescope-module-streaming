@@ -7,6 +7,8 @@ is a workpiece. Example:
     name = "budget_sweep"
     logs = ["container-logistics"]          # keys of the log catalog, or "all"
     fractions = [0.01, 0.1, 1.0, 2.0]
+    kind = "sweep"                          # or "shapley"
+    workers = 2                             # processes; all cores by default
 
     [[algorithms]]
     key = "ocpt"
@@ -27,7 +29,8 @@ from typing import Any, Literal
 from ocelescope_module_streaming.framework import HeuristicConfig
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from streaming_evaluation.budget import Split
+Kind = Literal["sweep", "shapley"]
+"""What an experiment runs: the budget sweep, or the loss game at every level (`shapley`)."""
 
 
 class _Strict(BaseModel):
@@ -92,9 +95,12 @@ class Experiment(_Strict):
         heuristics: The heuristics; each serves all buffers of an algorithm it applies to.
         fallback: The heuristic of buffers that the heuristic of a workpiece cannot serve, e.g.
             buffers without object types and activities for the lifecycle heuristic.
-        fractions: The budget fractions f, with M = f * M_100.
-        split: How M is split over the buffers: "water" (water-filling, paper) or "proportional"
-            (M_b = f * peak_b).
+        fractions: The budget fractions f, with M = f * M_100; for "shapley", the levels f, at
+            which every bounded buffer keeps the fraction f of its own peak.
+        kind: "sweep" runs every fraction; "shapley" runs every coalition of bounded stream-sized
+            buffers at every level and computes the contributions of the buffers to the loss.
+        workers: The number of processes, for logs whose streams do not fit into memory once per
+            core; all cores by default. `--workers` overrides it. It does not change the results.
     """
 
     name: str
@@ -105,7 +111,8 @@ class Experiment(_Strict):
     heuristics: list[HeuristicSpec] = Field(min_length=1)
     fallback: HeuristicConfig = Field(default_factory=lambda: HeuristicConfig(name="lru"))
     fractions: list[float] = Field(min_length=1)
-    split: Split = "water"
+    kind: Kind = "sweep"
+    workers: int | None = Field(default=None, ge=1)
 
     @field_validator("fractions")
     @classmethod

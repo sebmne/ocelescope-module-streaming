@@ -7,14 +7,14 @@
    allocated to the buffers (`budget.allocate`), A runs on S, and its observation is compared with
    the offline one.
 
-The baseline of step 1 depends only on (S, A), so it is cached per process and shared by all
-heuristics.
+The baseline of step 1 depends only on (S, A), so it is shared by all heuristics: the last one is
+cached per process, like the stream.
 """
 
 import time
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
-from functools import cache
+from functools import lru_cache
 from typing import Any
 
 from ocelescope_module_streaming.framework import (
@@ -27,7 +27,7 @@ from ocelescope_module_streaming.framework import (
 )
 from ocelescope_module_streaming.stream import StreamItem
 
-from streaming_evaluation.budget import Split, StreamFacts, allocate
+from streaming_evaluation.budget import StreamFacts, allocate
 from streaming_evaluation.config import AlgorithmSpec, HeuristicSpec
 from streaming_evaluation.logs import LogEntry, load_stream
 from streaming_evaluation.scores import Measures
@@ -59,6 +59,8 @@ class RunResult:
         capacities: The capacity of every buffer; empty for the unbounded run.
         measures: The comparison with the offline model and the counts of every buffer.
         seconds: The duration of the run and the comparison.
+        coalition: The bounded buffers of a run of the loss game (`shapley`); None otherwise.
+        kind: The kind of run if it is neither "unbounded" nor "budgeted", e.g. "coalition".
     """
 
     fraction: float | None
@@ -68,6 +70,15 @@ class RunResult:
     capacities: dict[str, int]
     measures: Measures
     seconds: float
+    coalition: tuple[str, ...] | None = None
+    kind: str | None = None
+
+    @property
+    def run(self) -> str:
+        """ "unbounded", "budgeted", or the kind of a run of the loss game."""
+        if self.kind is not None:
+            return self.kind
+        return "unbounded" if self.fraction is None else "budgeted"
 
     @property
     def memory_fraction(self) -> float | None:
@@ -139,14 +150,14 @@ def compute_baseline(stream: Sequence[StreamItem], algorithm: AlgorithmSpec) -> 
     return Baseline(peaks, reference, StreamFacts.of(stream), result)
 
 
-@cache
+@lru_cache(maxsize=1)
 def _baseline(log: LogEntry, algorithm: str) -> Baseline:
     spec = AlgorithmSpec.model_validate_json(algorithm)
     return compute_baseline(stream_of(log, spec), spec)
 
 
 def baseline(log: LogEntry, algorithm: AlgorithmSpec) -> Baseline:
-    """The baseline of (S, A) for a log; cached per process."""
+    """The baseline of (S, A) for a log; the last one is cached per process."""
     return _baseline(log, algorithm.model_dump_json())
 
 
@@ -157,7 +168,6 @@ def budgeted_runs(
     base: Baseline,
     fractions: Sequence[float],
     fallback: HeuristicConfig,
-    split: Split = "water",
 ) -> Iterator[RunResult]:
     """One run per budget fraction and seed."""
     target = target_for(algorithm.key)
@@ -165,7 +175,7 @@ def budgeted_runs(
     for seed, config in heuristic.configs():
         for fraction in fractions:
             started = time.perf_counter()
-            allocation = allocate(specs, config, fallback, base.peaks, fraction, base.facts, split)
+            allocation = allocate(specs, config, fallback, base.peaks, fraction, base.facts)
             run = create(algorithm, allocation.buffers)
             measures, _ = evaluate(run, stream, target, base.reference)
             yield RunResult(
@@ -179,11 +189,9 @@ def budgeted_runs(
             )
 
 
-def sweep(
-    workpiece: Workpiece, fractions: Sequence[float], fallback: HeuristicConfig, split: Split = "water"
-) -> list[RunResult]:
+def sweep(workpiece: Workpiece, fractions: Sequence[float], fallback: HeuristicConfig) -> list[RunResult]:
     """The unbounded run of the workpiece, then one run per budget fraction and seed."""
     base = baseline(workpiece.log, workpiece.algorithm)
     stream = stream_of(workpiece.log, workpiece.algorithm)
-    runs = budgeted_runs(stream, workpiece.algorithm, workpiece.heuristic, base, fractions, fallback, split)
+    runs = budgeted_runs(stream, workpiece.algorithm, workpiece.heuristic, base, fractions, fallback)
     return [base.unbounded, *runs]

@@ -5,6 +5,7 @@ buffer, stored explicitly, and breaks ties by the natural order of the keys.
 """
 
 import random
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
@@ -29,6 +30,7 @@ from ocelescope_module_streaming.framework import (
     natural_order,
 )
 from ocelescope_module_streaming.heuristics import LifecycleParams, expected_lifetime
+from ocelescope_module_streaming.heuristics.cache import RandomReplacement
 from ocelescope_module_streaming.stream import Event, StreamItem, tobj
 
 
@@ -181,6 +183,39 @@ def test_random_is_seeded_and_selects_buffered_keys() -> None:
 
     assert evictions(3) == evictions(3)
     assert evictions(3) != evictions(4)
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_random_evicts_a_buffered_key_with_deletions(seed: int) -> None:
+    buffer = make_buffer("random", 30, seed=seed)
+    rng = random.Random(seed)
+    for _ in range(5000):
+        key = rng.randrange(120)
+        if rng.random() < 0.1:
+            buffer.delete(key)
+            continue
+        before = set(buffer.keys())
+        evicted = buffer.ins(key, None)
+        if evicted is not None:
+            assert evicted[0] in before and evicted[0] != key
+        heuristic = buffer.heuristic
+        assert isinstance(heuristic, RandomReplacement)
+        assert sorted(heuristic._keys) == sorted(buffer.keys())
+
+
+def test_random_evicts_every_key_equally_often() -> None:
+    counts: Counter[str] = Counter()
+    for seed in range(4000):
+        buffer = make_buffer("random", 4, seed=seed)
+        for key in "abcd":
+            buffer.ins(key, None)
+        buffer.delete("b")
+        buffer.ins("b", None)
+        evicted = buffer.ins("e", None)
+        assert evicted is not None
+        counts[evicted[0]] += 1
+    assert set(counts) == set("abcd")
+    assert all(900 < n < 1100 for n in counts.values())
 
 
 class Seen(NamedTuple):

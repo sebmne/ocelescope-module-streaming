@@ -1,15 +1,14 @@
-# The memory-budget sweep with the budget split in proportion to the peaks, for comparison.
-# Run with: uv run --package ocelescope-streaming-evaluation streaming-eval run evaluation/experiments/budget_sweep_proportional.toml
+# The memory-budget sweep on the BPI Challenge 2017 and 2019 logs, apart from `budget_sweep`.
+# Their streams take up to 10 GB each, so the workpieces run one at a time.
+# Run with: uv run --package ocelescope-streaming-evaluation streaming-eval run evaluation/experiments/budget_sweep_bpic.toml
 
-name = "budget_sweep_proportional"
-logs = "all"
+name = "budget_sweep_bpic"
+logs = ["bpic17", "bpic19"]
+workers = 1
 fractions = [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 1.5, 2.0]
 
 # Buffers that the heuristic of a workpiece cannot serve (lifecycle needs object types and activities).
 fallback = { name = "lru" }
-
-# How M = f * M_100 is split over the buffers: "water" (water-filling, paper) or "proportional".
-split = "proportional"
 
 [[algorithms]]
 key = "ocpt"
@@ -19,6 +18,10 @@ params = { coupled_removal = true }
 [[algorithms]]
 key = "liss_ocdfg"
 label = "OC-DFG (Liss)"
+
+[[algorithms]]
+key = "liss_ocpn"
+label = "OCPN (Liss)"
 
 [[algorithms]]
 key = "liss_totem"

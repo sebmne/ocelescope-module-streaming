@@ -4,7 +4,8 @@ import logging
 import os
 import time
 from collections.abc import Callable, Iterable, Iterator
-from concurrent.futures import Executor, Future, ProcessPoolExecutor, as_completed
+from concurrent.futures import Future, ProcessPoolExecutor, as_completed
+from contextlib import nullcontext
 from itertools import product
 from typing import Any
 
@@ -21,6 +22,7 @@ from streaming_evaluation.config import Experiment
 from streaming_evaluation.logs import select_logs
 from streaming_evaluation.pipeline import Workpiece, sweep
 from streaming_evaluation.results import ResultStore, commit, to_frame, workpiece_key
+from streaming_evaluation.shapley import shapley
 from streaming_evaluation.targets import target_for
 
 log = logging.getLogger(__name__)
@@ -90,16 +92,14 @@ def workpieces(experiment: Experiment) -> Iterator[Workpiece]:
             log.warning("Skipping %s: %s serves no buffer of %s", workpiece.name, heuristic.name, algorithm.key)
 
 
-class _Inline(Executor):
-    """Runs submitted work at once in this process, for one worker and for debugging."""
-
-    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
-        future: Future[Any] = Future()
-        try:
-            future.set_result(fn(*args, **kwargs))
-        except BaseException as error:  # noqa: BLE001  (handed to the caller through the future)
-            future.set_exception(error)
-        return future
+def _call(fn: Callable[..., Any], /, *args: Any) -> Future[Any]:
+    """Runs fn in this process and hands its result or exception over in a future."""
+    future: Future[Any] = Future()
+    try:
+        future.set_result(fn(*args))
+    except BaseException as error:  # noqa: BLE001  (handed to the caller through the future)
+        future.set_exception(error)
+    return future
 
 
 def run_experiment(experiment: Experiment, workers: int | None = None, force: bool = False) -> pd.DataFrame:
@@ -109,7 +109,8 @@ def run_experiment(experiment: Experiment, workers: int | None = None, force: bo
 
     Args:
         experiment: The resolved experiment.
-        workers: The number of processes; all cores by default, 1 runs in this process.
+        workers: The number of processes; that of the experiment by default, else all cores. 1 runs
+            in this process.
         force: Runs every workpiece, also the stored ones.
 
     Raises:
@@ -120,25 +121,27 @@ def run_experiment(experiment: Experiment, workers: int | None = None, force: bo
     store = ResultStore(experiment.output_folder)
     revision = commit()
     keyed = [
-        (w, workpiece_key(w, experiment.fractions, experiment.fallback, experiment.split))
+        (w, workpiece_key(w, experiment.fractions, experiment.fallback, experiment.kind))
         for w in workpieces(experiment)
     ]
     pending = [(w, key) for w, key in keyed if force or not store.has(w, key)]
     log.info("%d workpieces, %d to run", len(keyed), len(pending))
-    workers = workers or os.cpu_count() or 1
-    executor: Executor = _Inline() if workers == 1 else ProcessPoolExecutor(max_workers=workers)
+    workers = workers or experiment.workers or os.cpu_count() or 1
     started = time.perf_counter()
     failed: list[str] = []
-    with executor:
-        futures = {
-            executor.submit(sweep, workpiece, experiment.fractions, experiment.fallback, experiment.split): (
-                workpiece,
-                key,
-            )
-            for workpiece, key in _by_baseline(pending)
-        }
-        for done, future in enumerate(as_completed(futures), start=1):
-            workpiece, key = futures[future]
+    task = sweep if experiment.kind == "sweep" else shapley
+    settings = (experiment.fractions, experiment.fallback)
+    ordered = _by_baseline(pending)
+    with ProcessPoolExecutor(max_workers=workers) if workers > 1 else nullcontext() as pool:
+        # Each workpiece is stored as soon as it is done. With one worker, the next one only runs
+        # after that, so a long experiment stores its results one by one and holds only one.
+        outcomes: Iterator[tuple[Workpiece, str, Future[Any]]]
+        if pool is None:
+            outcomes = ((w, key, _call(task, w, *settings)) for w, key in ordered)
+        else:
+            futures = {pool.submit(task, w, *settings): (w, key) for w, key in ordered}
+            outcomes = ((*futures[future], future) for future in as_completed(futures))
+        for done, (workpiece, key, future) in enumerate(outcomes, start=1):
             try:
                 results = future.result()
             except Exception:

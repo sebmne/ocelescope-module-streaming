@@ -11,7 +11,7 @@ deletes the key. Positions replace timestamps, and ties are broken by the fixed 
     LRU        position of the last insertion       argmin p(k), O(ties)
     LFU        number of insertions                 argmin p(k), O(log c)
     LFU-DA     both, as a pair (f_k, n_k)           argmin norm(f_k) + norm(n_k), O(d + log c)
-    Random     --                                   seeded random key of dom(b), O(c)
+    Random     --                                   seeded random key of dom(b), O(1)
 
 FIFO and LRU keep p in the order of the positions they store, so the keys with the least position
 come first; only these are compared in the key order. LFU indexes its keys by count, and LFU-DA
@@ -295,8 +295,10 @@ class RandomParams(BaseModel):
 
 @register_heuristic
 class RandomReplacement(Heuristic[Any, Any]):
-    """Random replacement has no private buffer. It draws an index into dom(b), enumerated in the
-    order of the content; every key is equally likely, whatever that order."""
+    """Random replacement has no private buffer. It draws an index into dom(b), enumerated in an
+    array of the buffered keys; every key is equally likely, whatever the order of the array. A key
+    leaves the array by swapping it with the last one, so an eviction takes O(1). The array indexes
+    dom(b) and holds the same keys, so it does not count towards the memory."""
 
     name = "random"
     label = "Random"
@@ -309,7 +311,20 @@ class RandomReplacement(Heuristic[Any, Any]):
         super().__init__(capacity, clock, params, order)
         assert isinstance(self.params, RandomParams)
         self._random = random.Random(self.params.seed)
+        self._keys: list[Any] = []
+        self._index: dict[Any, int] = {}
+
+    def on_insert(self, key: Any, value: Any, position: int) -> None:
+        if key not in self._index:
+            self._index[key] = len(self._keys)
+            self._keys.append(key)
+
+    def on_evict(self, key: Any, value: Any, position: int) -> None:
+        index = self._index.pop(key)
+        last = self._keys.pop()
+        if index < len(self._keys):
+            self._keys[index] = last
+            self._index[last] = index
 
     def select(self, content: Mapping[Any, Any], position: int) -> Any:
-        keys = list(content)
-        return keys[self._random.randrange(len(keys))]
+        return self._keys[self._random.randrange(len(self._keys))]

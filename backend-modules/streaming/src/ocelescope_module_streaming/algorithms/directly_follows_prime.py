@@ -30,6 +30,7 @@ BUFFERS = (
         value="count",
         default_capacity=200,
         holds_model=True,
+        model_sized=True,
     ),
 )
 

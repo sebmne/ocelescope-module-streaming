@@ -37,15 +37,6 @@ def test_the_capacity_is_one_if_nothing_fits() -> None:
     assert largest_capacity(LRU, 0) == 1
 
 
-def test_the_budget_is_split_in_proportion_to_the_peaks() -> None:
-    peaks = {"obj": 100, "arc": 40, "start": 6, "end": 10}
-    allocation = allocate(DirectlyFollows.buffer_specs, RANDOM, LRU, peaks, 0.5, FACTS, "proportional")
-    assert allocation.budgets == {"obj": 50, "arc": 20, "start": 3, "end": 5}
-    assert {name: b.capacity for name, b in allocation.buffers.items()} == {"obj": 50, "arc": 20, "start": 3, "end": 5}
-    with_state = allocate(DirectlyFollows.buffer_specs, LRU, LRU, peaks, 0.5, FACTS, "proportional")
-    assert {name: b.capacity for name, b in with_state.buffers.items()} == {"obj": 25, "arc": 10, "start": 1, "end": 2}
-
-
 def test_random_replacement_reaches_the_peaks_at_the_full_budget() -> None:
     peaks = {"objects": 13, "arcs": 70}
     allocation = allocate(LissOCDFG.buffer_specs, RANDOM, LRU, peaks, 1.0, FACTS)
@@ -62,12 +53,15 @@ def test_buffers_the_heuristic_cannot_serve_use_the_fallback() -> None:
 
 def test_the_histogram_gets_all_pairs_or_a_quarter_of_the_budget() -> None:
     lifecycle = HeuristicConfig(name="lifecycle")
-    large = allocate(LissOCDFG.buffer_specs, lifecycle, LRU, {"objects": 1000, "arcs": 1}, 1.0, FACTS, "proportional")
+    # M = 1001; the arcs hold their need 2, the objects get the remaining 999.
+    large = allocate(LissOCDFG.buffer_specs, lifecycle, LRU, {"objects": 1000, "arcs": 1}, 1.0, FACTS)
     assert large.buffers["objects"].heuristic.params["c_hist"] == 7
-    # 2c + 2 * 7 <= 1000
-    assert large.buffers["objects"].capacity == 493
-    small = allocate(LissOCDFG.buffer_specs, lifecycle, LRU, {"objects": 20, "arcs": 1}, 1.0, FACTS, "proportional")
-    assert small.buffers["objects"].heuristic.params["c_hist"] == 5
+    # 2c + 2 * 7 <= 999
+    assert large.buffers["objects"].capacity == 492
+    # M = 21: the objects get 19, and the histogram a quarter of it.
+    small = allocate(LissOCDFG.buffer_specs, lifecycle, LRU, {"objects": 20, "arcs": 1}, 1.0, FACTS)
+    assert small.buffers["objects"].heuristic.params["c_hist"] == 4
+    # 2c + 2 * 4 <= 19
     assert small.buffers["objects"].capacity == 5
 
 

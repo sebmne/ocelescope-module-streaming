@@ -1,6 +1,8 @@
 """Figures: for each algorithm and measure, one panel per heuristic with one line per log.
 
-The x-axis is the memory a run actually had relative to M_100 (log scale), so the logs share it.
+The x-axis is the memory a run actually had relative to M_100 (log scale), so the logs share it. It
+runs from the full memory on the left to the smallest budget on the right, so a curve reads as the
+quality lost while the memory shrinks.
 Randomized heuristics show the mean over their seeds and a band from the minimum to the maximum.
 Logs keep their color and marker in every figure; the marker makes them distinguishable without
 color, e.g. in print.
@@ -33,6 +35,10 @@ LABELS = {
     "structural.recall": "Structural recall",
     "footprint.control.f1": "Footprint F1 (control flow)",
     "footprint.multiplicity.f1": "Footprint F1 (multiplicity)",
+    "footprint.control.precision": "Footprint precision (control flow)",
+    "footprint.control.fitness": "Footprint fitness (control flow)",
+    "footprint.multiplicity.precision": "Footprint precision (multiplicity)",
+    "footprint.multiplicity.fitness": "Footprint fitness (multiplicity)",
 }
 
 
@@ -94,6 +100,8 @@ def sweep_figure(frame: pd.DataFrame, measure: str, styles: dict[str, Style]) ->
         _style_axes(ax)
     for index in range(len(heuristics), rows * columns):
         axes[index // columns][index % columns].set_visible(False)
+    # The panels share the x-axis, so inverting one inverts all; inverting each would undo it.
+    axes[0][0].invert_xaxis()
     figure.supxlabel("Memory relative to $M_{100}$", fontsize=10, color=TEXT)
     figure.supylabel(label(measure), fontsize=10, color=TEXT)
     handles = [
@@ -136,3 +144,63 @@ def save(figure: Figure, path: Path) -> list[Path]:
     figure.savefig(paths[1])
     plt.close(figure)
     return paths
+
+
+def swarm_offsets(values: Sequence[float], width: float, step: float) -> list[float]:
+    """Vertical offsets that keep dots apart: every value, in ascending order, takes the offset
+    nearest to 0 (0, +step, -step, +2 step, ...) that no earlier value closer than `width` holds."""
+    offsets = [0.0] * len(values)
+    placed: list[tuple[float, float]] = []
+    for index in sorted(range(len(values)), key=lambda i: values[i]):
+        value = values[index]
+        taken = {offset for other, offset in placed if abs(other - value) < width}
+        candidate = 0
+        while candidate * step in taken:
+            candidate = -candidate if candidate > 0 else -candidate + 1
+        offsets[index] = candidate * step
+        placed.append((value, candidate * step))
+    return offsets
+
+
+def shapley_figure(frame: pd.DataFrame, styles: dict[str, Style]) -> Figure:
+    """The beeswarm of the mean contributions of the buffers of one algorithm: a row per buffer,
+    the most important (largest mean absolute value) on top, and a dot per heuristic and log.
+
+    Args:
+        frame: The mean contributions, one row per heuristic, log and `shapley.<buffer>`.
+        styles: The style of every log.
+    """
+    data = frame.assign(buffer=frame["measure"].str.removeprefix("shapley."))
+    order = data.groupby("buffer")["value"].apply(lambda v: v.abs().mean()).sort_values(ascending=False).index
+    low, high = float(data["value"].min()), float(data["value"].max())
+    span = max(high - low, 1e-9)
+    figure, ax = plt.subplots(figsize=(6.4, 0.55 * len(order) + 1.3))
+    rows = [data[data["buffer"] == buffer] for buffer in order]
+    swarms = [swarm_offsets(list(points["value"]), width=span / 70, step=0.09) for points in rows]
+    # Squeeze all swarms alike, so that the highest stack stays within its row.
+    highest = max((abs(o) for offsets in swarms for o in offsets), default=0.0)
+    scale = 0.42 / highest if highest > 0.42 else 1.0
+    for row, (points, offsets) in enumerate(zip(rows, swarms, strict=True)):
+        y = [len(order) - 1 - row + scale * offset for offset in offsets]
+        for (log, value), position in zip(zip(points["log"], points["value"], strict=True), y, strict=True):
+            color, marker = styles[str(log)]
+            ax.scatter(value, position, color=color, marker=marker, s=22, linewidths=0.6, edgecolors="white", zorder=3)
+    ax.axvline(0, color="#9c9c9c", linewidth=0.8, zorder=1)
+    ax.set_yticks(range(len(order)), list(reversed(order)))
+    ax.set_ylim(-0.6, len(order) - 0.4)
+    ax.set_xlabel("Mean contribution to the loss", fontsize=10, color=TEXT)
+    ax.grid(axis="x", color=GRID, linewidth=0.6)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color("#9c9c9c")
+    ax.tick_params(colors=TEXT, labelsize=8)
+    handles = [
+        Line2D([], [], color=color, marker=marker, linestyle="", markersize=5, label=log)
+        for log, (color, marker) in styles.items()
+        if log in set(frame["log"])
+    ]
+    figure.legend(handles=handles, loc="upper center", ncol=min(len(handles), 4), frameon=False, fontsize=9)
+    figure.tight_layout(rect=(0, 0, 1, 1 - 0.35 / figure.get_figheight()))
+    return figure

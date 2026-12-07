@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 from ocelescope_module_streaming.framework import HeuristicConfig
 
-from streaming_evaluation.budget import Split
+from streaming_evaluation.config import Kind
 from streaming_evaluation.pipeline import RunResult, Workpiece
 from streaming_evaluation.targets import target_for
 
@@ -29,6 +29,7 @@ COLUMNS = (
     "heuristic",
     "heuristic_name",
     "run",
+    "coalition",
     "seed",
     "fraction",
     "memory",
@@ -40,16 +41,24 @@ COLUMNS = (
     "measure",
     "value",
 )
-"""The columns of the table. `run` is "unbounded" or "budgeted"."""
+"""The columns of the table. `run` is "unbounded" or "budgeted" for a sweep; a Shapley experiment
+has "unbounded", "coalition" (with the bounded buffers in `coalition`, joined by "+") and
+"shapley"."""
 
 
 def workpiece_key(
-    workpiece: Workpiece, fractions: Sequence[float], fallback: HeuristicConfig, split: Split = "water"
+    workpiece: Workpiece,
+    fractions: Sequence[float],
+    fallback: HeuristicConfig,
+    kind: Kind = "sweep",
 ) -> str:
     """A short hash of everything that determines the runs of a workpiece.
 
-    The proportional split was the only one before water-filling; it is left out of the hash, so
-    that the runs stored then keep their keys.
+    The budget split is always water-filling; it stays in the hash so that the runs stored when the
+    split was a setting keep their keys. The sweep was the only kind before the Shapley values, so it
+    is left out of the hash for the same reason. The loss game lowers every stream-sized buffer
+    relative to its own peak (`game`); the runs of the earlier game, which split the budget over all
+    buffers, have keys without it.
     """
     content = {
         "log": str(workpiece.log.path),
@@ -58,8 +67,11 @@ def workpiece_key(
         "fractions": list(fractions),
         "fallback": fallback.model_dump(mode="json"),
     }
-    if split != "proportional":
-        content["split"] = split
+    content["split"] = "water"
+    if kind != "sweep":
+        content["kind"] = kind
+    if kind == "shapley":
+        content["game"] = "own-peak"
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -85,7 +97,8 @@ def to_frame(experiment: str, workpiece: Workpiece, results: Iterable[RunResult]
             "model": model,
             "heuristic": workpiece.heuristic.title,
             "heuristic_name": workpiece.heuristic.name,
-            "run": "unbounded" if result.fraction is None else "budgeted",
+            "run": result.run,
+            "coalition": None if result.coalition is None else "+".join(result.coalition),
             "seed": result.seed,
             "fraction": result.fraction,
             "memory": result.memory,

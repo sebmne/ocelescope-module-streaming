@@ -5,8 +5,7 @@ reference memory M_100 is the sum of the peaks of all buffers in the run without
 is the same for every heuristic. The need of a buffer is the memory it takes to hold its peak. A
 budget fraction f splits M = f * M_100 over the buffers by water-filling, M_b = min(need_b, level),
 with the highest level whose budgets add up to at most M; the capacity of B_b is the largest one
-whose memory fits into M_b (at least 1). The split in proportion to the peaks, M_b = f * peak_b, is
-kept for comparison.
+whose memory fits into M_b (at least 1).
 
 The memory of a heuristic is never computed by hand: `memory_of` builds the buffer and asks it, so
 any registered heuristic is budgeted correctly. Heuristics with a private buffer whose capacity is
@@ -16,7 +15,6 @@ a parameter (the histogram of the lifecycle heuristic) get that parameter from a
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from math import floor, inf
-from typing import Literal
 
 from ocelescope_module_streaming.framework import (
     Buffer,
@@ -117,10 +115,6 @@ class Allocation:
     budgets: dict[str, float]
 
 
-Split = Literal["water", "proportional"]
-"""How a budget is split over the buffers: water-filling (paper) or in proportion to the peaks."""
-
-
 def budgeted(config: HeuristicConfig, budget: float, facts: StreamFacts) -> HeuristicConfig:
     """The heuristic with the parameters that its budget rule sets for the budget."""
     rule = BUDGET_RULES.get(config.name)
@@ -155,16 +149,13 @@ def allocate(
     peaks: Mapping[str, int],
     fraction: float,
     facts: StreamFacts,
-    split: Split = "water",
 ) -> Allocation:
-    """Splits the budget f * M_100 over the buffers and gives each the largest capacity that fits."""
+    """Splits the budget f * M_100 over the buffers by water-filling and gives each the largest
+    capacity that fits."""
     configs = {spec.name: heuristic_for(spec, heuristic, fallback) for spec in specs}
-    if split == "water":
-        needs = {name: need_of(config, peaks[name], facts) for name, config in configs.items()}
-        level = water_level(needs.values(), fraction * sum(peaks[name] for name in configs))
-        budgets = {name: min(need, level) for name, need in needs.items()}
-    else:
-        budgets = {name: fraction * peaks[name] for name in configs}
+    needs = {name: need_of(config, peaks[name], facts) for name, config in configs.items()}
+    level = water_level(needs.values(), fraction * sum(peaks[name] for name in configs))
+    budgets = {name: min(need, level) for name, need in needs.items()}
     buffers: dict[str, BufferConfig] = {}
     for name, config in configs.items():
         config = budgeted(config, budgets[name], facts)

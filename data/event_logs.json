@@ -9,19 +9,28 @@
 			"url": "https://doi.org/10.5281/zenodo.18373888"
 		},
 		{
-			"key": "abudhabi-2025-race",
-			"name": "Abu Dhabi 2025 Race",
-			"file": "abudhabi_2025_race.db"
-		},
-		{
 			"key": "order-management",
 			"name": "Order Management",
+			"version": "1",
 			"file": "order_management.db"
 		},
 		{
 			"key": "procure-to-pay",
 			"name": "Procure-to-Pay",
+			"version": "1",
 			"file": "procure_to_pay.db"
+		},
+		{
+			"key": "bpic17",
+			"name": "BPI Challenge 2017",
+			"version": "1",
+			"file": "bpic17.db"
+		},
+		{
+			"key": "bpic19",
+			"name": "BPI Challenge 2019",
+			"version": "1",
+			"file": "bpic19.db"
 		}
 	]
 }

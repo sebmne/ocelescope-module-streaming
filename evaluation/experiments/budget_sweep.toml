@@ -2,14 +2,11 @@
 # Run with: uv run --package ocelescope-streaming-evaluation streaming-eval run evaluation/experiments/budget_sweep.toml
 
 name = "budget_sweep"
-logs = "all"
+logs = ["container-logistics", "order-management", "procure-to-pay"]
 fractions = [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 1.5, 2.0]
 
 # Buffers that the heuristic of a workpiece cannot serve (lifecycle needs object types and activities).
 fallback = { name = "lru" }
-
-# How M = f * M_100 is split over the buffers: "water" (water-filling, paper) or "proportional".
-split = "water"
 
 [[algorithms]]
 key = "ocpt"

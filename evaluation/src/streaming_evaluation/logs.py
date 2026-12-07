@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import dataclass
-from functools import cache
+from functools import lru_cache
 from pathlib import Path
 
 from ocelescope import OCEL
@@ -56,11 +56,14 @@ def select_logs(catalog: Path, keys: list[str] | str) -> list[LogEntry]:
 
 
 def load_stream(path: Path, options: StreamOptions) -> tuple[StreamItem, ...]:
-    """The stream of a log with the item kinds an algorithm uses; cached per process."""
+    """The stream of a log with the item kinds an algorithm uses.
+
+    Only the last stream is cached per process: a stream of a large log takes gigabytes, and the
+    runner hands a process the workpieces of one stream in a row."""
     return _load_stream(path, options.model_dump_json())
 
 
-@cache
+@lru_cache(maxsize=1)
 def _load_stream(path: Path, options: str) -> tuple[StreamItem, ...]:
     ocel = OCEL.read_duckdb(str(path), read_only=True)
     with ocel_stream(ocel, StreamOptions.model_validate_json(options)) as items:

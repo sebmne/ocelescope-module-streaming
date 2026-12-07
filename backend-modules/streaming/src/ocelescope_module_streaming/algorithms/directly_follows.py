@@ -105,6 +105,7 @@ class DirectlyFollows(StreamingAlgorithm[DFG]):
             value="count",
             default_capacity=1000,
             holds_model=True,
+            model_sized=True,
         ),
         BufferSpec(
             "start",
@@ -114,6 +115,7 @@ class DirectlyFollows(StreamingAlgorithm[DFG]):
             value="count",
             default_capacity=200,
             holds_model=True,
+            model_sized=True,
         ),
         BufferSpec(
             "end",
@@ -123,6 +125,7 @@ class DirectlyFollows(StreamingAlgorithm[DFG]):
             value="count",
             default_capacity=200,
             holds_model=True,
+            model_sized=True,
         ),
     )
 

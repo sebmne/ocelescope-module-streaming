@@ -113,6 +113,12 @@ def test_an_experiment_runs_resumes_and_reports(tmp_path: Path, monkeypatch: pyt
     for name in ("ocpt-footprint-control-f1", "ocpt-structural-f1", "liss-ocdfg-structural-f1"):
         assert f"figures/{name}.png" in report
         assert (experiment.output_folder / "figures" / f"{name}.pdf").exists()
+    assert "Precision and recall of the unbounded run" in report
+    assert "Structural precision / Structural recall of the budgeted runs" in report
+    assert "Footprint precision (control flow) / Footprint fitness (control flow)" in report
+    exported = pd.read_csv(experiment.output_folder / "results.csv")
+    assert len(exported) == len(frame) and list(exported.columns) == list(frame.columns)
+    assert {"precision.edges", "recall.edges"} <= set(exported["measure"])
 
 
 @needs_log
@@ -166,3 +172,43 @@ def test_storing_a_workpiece_keeps_those_whose_name_extends_it(tmp_path: Path) -
         f"{lfu.name}-cccc.parquet",
         f"{lfu_da.name}-aaaa.parquet",
     }
+
+
+def test_the_experiment_sets_the_workers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_pool(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        raise AssertionError("one worker runs in this process")
+
+    monkeypatch.setattr(runner, "ProcessPoolExecutor", no_pool)
+    monkeypatch.setattr(runner, "sweep", lambda *args: [])  # noqa: ARG005
+    monkeypatch.setattr(runner, "validate", lambda experiment: None)  # noqa: ARG005
+    experiment = load_experiment(write_experiment(tmp_path, "workers = 1\n" + SMALL))
+    assert experiment.workers == 1
+    run_experiment(experiment)
+    with pytest.raises(AssertionError, match="one worker"):
+        run_experiment(experiment, workers=2, force=True)
+    with pytest.raises(ValidationError):
+        load_experiment(write_experiment(tmp_path, "workers = 0\n" + SMALL))
+
+
+@pytest.mark.parametrize("path", sorted((Path(__file__).parent.parent / "experiments").glob("*.toml")))
+def test_the_experiments_of_the_paper_are_valid(path: Path) -> None:
+    experiment = load_experiment(path)
+    assert experiment.logs != "all", "large logs must be chosen explicitly"
+    if any(log.startswith("bpic") for log in experiment.logs):
+        assert experiment.workers == 1
+
+
+@needs_log
+def test_one_worker_stores_each_workpiece_before_the_next(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    without_footprints(monkeypatch)
+    original = runner.sweep
+    runs = tmp_path / "results" / "runs"
+    stored_before: list[int] = []
+
+    def counting(workpiece, *settings):  # noqa: ANN001, ANN002, ANN202
+        stored_before.append(len(list(runs.iterdir())) if runs.exists() else 0)
+        return original(workpiece, *settings)
+
+    monkeypatch.setattr(runner, "sweep", counting)
+    run_experiment(load_experiment(write_experiment(tmp_path, SMALL)), workers=1)
+    assert stored_before == list(range(len(stored_before))) and len(stored_before) > 1

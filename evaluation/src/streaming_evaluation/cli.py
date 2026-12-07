@@ -19,7 +19,9 @@ def parser() -> argparse.ArgumentParser:
     commands = root.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="run an experiment and write its report")
     run.add_argument("experiment", type=Path, help="the experiment file (TOML)")
-    run.add_argument("--workers", type=int, default=None, help="number of processes (default: all cores)")
+    run.add_argument(
+        "--workers", type=int, default=None, help="number of processes (default: the experiment's, else all cores)"
+    )
     run.add_argument("--force", action="store_true", help="also rerun workpieces that are stored already")
     report = commands.add_parser("report", help="remake the report of a results folder")
     report.add_argument("results", type=Path, help="the results folder of an experiment")
