@@ -33,4 +33,3 @@ compose.override.yaml
 
 
 # Evaluation results (regenerate with `pnpm run evaluate`)
-evaluation/results/
