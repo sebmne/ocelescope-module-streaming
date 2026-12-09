@@ -1,16 +1,18 @@
-"""Figures: for each algorithm and measure, one panel per heuristic with one line per log.
+"""Figures: for each algorithm and measure, one panel per heuristic with one line per log, and one
+panel per log with one line per heuristic.
 
 The x-axis is the memory a run actually had relative to M_100 (log scale), so the logs share it. It
 runs from the full memory on the left to the smallest budget on the right, so a curve reads as the
 quality lost while the memory shrinks.
 Randomized heuristics show the mean over their seeds and a band from the minimum to the maximum.
-Logs keep their color and marker in every figure; the marker makes them distinguishable without
-color, e.g. in print.
+Logs keep their color and marker in every figure, and so do heuristics; the marker makes them
+distinguishable without color, e.g. in print.
 """
 
 from collections.abc import Sequence
 from math import ceil
 from pathlib import Path
+from typing import Literal
 
 import matplotlib
 
@@ -62,6 +64,18 @@ def log_styles(logs: Sequence[str]) -> dict[str, Style]:
     return {key: (COLORS[index], MARKERS[index]) for index, key in enumerate(keys)}
 
 
+def heuristic_styles(heuristics: Sequence[str]) -> dict[str, Style]:
+    """A fixed style per heuristic, in the order of the experiment.
+
+    Raises:
+        ValueError: For more heuristics than the palette has colors.
+    """
+    keys = list(dict.fromkeys(heuristics))
+    if len(keys) > len(COLORS):
+        raise ValueError(f"At most {len(COLORS)} heuristics fit into one figure, not {len(keys)}")
+    return {key: (COLORS[index], MARKERS[index]) for index, key in enumerate(keys)}
+
+
 def curves(frame: pd.DataFrame) -> pd.DataFrame:
     """The budgeted runs of one measure aggregated over seeds: per heuristic, log and fraction,
     the memory fraction `x` and the mean `y`, minimum `low` and maximum `high` of the value."""
@@ -72,42 +86,48 @@ def curves(frame: pd.DataFrame) -> pd.DataFrame:
     ).reset_index()
 
 
-def sweep_figure(frame: pd.DataFrame, measure: str, styles: dict[str, Style]) -> Figure:
-    """The figure of one measure of one algorithm.
+def sweep_figure(
+    frame: pd.DataFrame, measure: str, styles: dict[str, Style], panels: Literal["heuristic", "log"] = "heuristic"
+) -> Figure:
+    """The figure of one measure of one algorithm: one panel per heuristic with one line per log,
+    or one panel per log with one line per heuristic.
 
     Args:
         frame: The rows of the algorithm and the measure.
         measure: The measure, for the axis label.
-        styles: The style of every log.
+        styles: The style of every line: of every log, or of every heuristic for panels per log.
+        panels: What a panel shows.
     """
+    lines = "log" if panels == "heuristic" else "heuristic"
     data = curves(frame)
-    heuristics = list(pd.unique(frame["heuristic"]))
-    columns = min(len(heuristics), 3)
-    rows = ceil(len(heuristics) / columns)
+    names = list(pd.unique(frame[panels])) if panels == "heuristic" else sorted(pd.unique(frame[panels]))
+    columns = min(len(names), 3)
+    rows = ceil(len(names) / columns)
     figure, axes = plt.subplots(
         rows, columns, sharex=True, sharey=True, squeeze=False, figsize=(3.3 * columns, 2.6 * rows + 0.6)
     )
-    for index, heuristic in enumerate(heuristics):
+    for index, name in enumerate(names):
         ax = axes[index // columns][index % columns]
-        for log, curve in data[data["heuristic"] == heuristic].groupby("log", sort=True):
-            curve = curve.sort_values("x")
-            color, marker = styles[str(log)]
+        shown = data[data[panels] == name]
+        for line in (key for key in styles if key in set(shown[lines])):
+            curve = shown[shown[lines] == line].sort_values("x")
+            color, marker = styles[line]
             if (curve["high"] > curve["low"]).any():
                 ax.fill_between(curve["x"], curve["low"], curve["high"], color=color, alpha=0.15, linewidth=0)
-            ax.plot(curve["x"], curve["y"], color=color, marker=marker, markersize=4, linewidth=1.5, label=str(log))
+            ax.plot(curve["x"], curve["y"], color=color, marker=marker, markersize=4, linewidth=1.5, label=line)
         ax.axvline(1.0, color="#9c9c9c", linewidth=0.8, linestyle="--")
-        ax.set_title(heuristic, fontsize=10, color=TEXT)
+        ax.set_title(str(name), fontsize=10, color=TEXT)
         _style_axes(ax)
-    for index in range(len(heuristics), rows * columns):
+    for index in range(len(names), rows * columns):
         axes[index // columns][index % columns].set_visible(False)
     # The panels share the x-axis, so inverting one inverts all; inverting each would undo it.
     axes[0][0].invert_xaxis()
     figure.supxlabel("Memory relative to $M_{100}$", fontsize=10, color=TEXT)
     figure.supylabel(label(measure), fontsize=10, color=TEXT)
     handles = [
-        Line2D([], [], color=color, marker=marker, markersize=4, linewidth=1.5, label=log)
-        for log, (color, marker) in styles.items()
-        if log in set(frame["log"])
+        Line2D([], [], color=color, marker=marker, markersize=4, linewidth=1.5, label=line)
+        for line, (color, marker) in styles.items()
+        if line in set(frame[lines])
     ]
     # Above the panels, so that it never meets the axis label below them.
     legend_rows = ceil(len(handles) / 4)

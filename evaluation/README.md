@@ -17,8 +17,8 @@ algorithm A and a heuristic H that serves all buffers of A. For every workpiece:
    highest level λ at which the budgets add up to at most M. Small buffers thus get their peaks
    first, and the large ones share the rest equally. The capacity of a buffer is the largest whose
    memory fits into M_b. A runs on S, and its final model is compared with the offline model.
-3. **Report.** One figure per algorithm and measure, with a panel per heuristic and a line per log,
-   plotted against the memory the run actually had relative to M_100, from the full memory on the
+3. **Report.** Two figures per algorithm and measure: one with a panel per heuristic and a line per
+   log, and one (`…-by-log`) with a panel per log and a line per heuristic, both plotted against the memory the run actually had relative to M_100, from the full memory on the
    left to the smallest budget on the right. Tables give the precision and recall (fitness for the
    footprints) of the unbounded run, and of the budgeted runs at f = 0.1, 0.01 and 0.005 per
    heuristic and log, as Liss et al. and Löseke report them.

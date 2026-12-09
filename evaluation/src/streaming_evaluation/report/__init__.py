@@ -12,7 +12,15 @@ from pathlib import Path
 
 import pandas as pd
 
-from streaming_evaluation.report.plots import curves, label, log_styles, save, shapley_figure, sweep_figure
+from streaming_evaluation.report.plots import (
+    curves,
+    heuristic_styles,
+    label,
+    log_styles,
+    save,
+    shapley_figure,
+    sweep_figure,
+)
 from streaming_evaluation.targets import target_for
 
 THRESHOLD = 0.95
@@ -31,6 +39,7 @@ def make_report(frame: pd.DataFrame, folder: Path) -> Path:
     report."""
     frame.to_csv(folder / "results.csv", index=False)
     styles = log_styles(list(frame["log"]))
+    by_heuristic = heuristic_styles(list(pd.unique(frame["heuristic"])))
     lines = [f"# Evaluation: {', '.join(pd.unique(frame['experiment']))}", "", *_overview(frame)]
     for algorithm, rows in frame.groupby("algorithm", sort=False):
         key = str(rows["algorithm_key"].iloc[0])
@@ -47,12 +56,21 @@ def make_report(frame: pd.DataFrame, folder: Path) -> Path:
             measured = rows[rows["measure"] == measure]
             name = f"{_slug(str(algorithm))}-{_slug(measure)}"
             save(sweep_figure(measured, measure, styles), folder / "figures" / name)
+            save(sweep_figure(measured, measure, by_heuristic, "log"), folder / "figures" / f"{name}-by-log")
             lines += [
                 f"### {label(measure)}",
                 "",
-                f"![{label(measure)} of {algorithm}](figures/{name}.png)",
+                "Per heuristic, one line per log:",
+                "",
+                f"![{label(measure)} of {algorithm} per heuristic](figures/{name}.png)",
                 "",
                 f"PDF: [figures/{name}.pdf](figures/{name}.pdf)",
+                "",
+                "Per log, one line per heuristic:",
+                "",
+                f"![{label(measure)} of {algorithm} per log](figures/{name}-by-log.png)",
+                "",
+                f"PDF: [figures/{name}-by-log.pdf](figures/{name}-by-log.pdf)",
                 "",
                 *_reached(measured, measure),
                 *_precision_recall(rows, measure),

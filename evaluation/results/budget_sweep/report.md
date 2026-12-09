@@ -1,6 +1,6 @@
 # Evaluation: budget_sweep
 
-Generated 2026-12-08 09:25 UTC from commit(s) 653f21b+dirty, 449524e+dirty.
+Generated 2026-12-09 10:08 UTC from commit(s) 653f21b+dirty, 449524e+dirty.
 
 - Logs: container-logistics, order-management, procure-to-pay
 - Heuristics: FIFO, LRU, LFU, LFU-DA, Random, Lifecycle
@@ -28,9 +28,17 @@ Precision and recall of the unbounded run against the offline model:
 
 ### Footprint F1 (control flow)
 
-![Footprint F1 (control flow) of A_ocpt](figures/a-ocpt-footprint-control-f1.png)
+Per heuristic, one line per log:
+
+![Footprint F1 (control flow) of A_ocpt per heuristic](figures/a-ocpt-footprint-control-f1.png)
 
 PDF: [figures/a-ocpt-footprint-control-f1.pdf](figures/a-ocpt-footprint-control-f1.pdf)
+
+Per log, one line per heuristic:
+
+![Footprint F1 (control flow) of A_ocpt per log](figures/a-ocpt-footprint-control-f1-by-log.png)
+
+PDF: [figures/a-ocpt-footprint-control-f1-by-log.pdf](figures/a-ocpt-footprint-control-f1-by-log.pdf)
 
 Smallest memory relative to M_100 with Footprint F1 (control flow) ≥ 0.95:
 
@@ -68,9 +76,17 @@ Footprint precision (control flow) / Footprint fitness (control flow) of the bud
 
 ### Footprint F1 (multiplicity)
 
-![Footprint F1 (multiplicity) of A_ocpt](figures/a-ocpt-footprint-multiplicity-f1.png)
+Per heuristic, one line per log:
+
+![Footprint F1 (multiplicity) of A_ocpt per heuristic](figures/a-ocpt-footprint-multiplicity-f1.png)
 
 PDF: [figures/a-ocpt-footprint-multiplicity-f1.pdf](figures/a-ocpt-footprint-multiplicity-f1.pdf)
+
+Per log, one line per heuristic:
+
+![Footprint F1 (multiplicity) of A_ocpt per log](figures/a-ocpt-footprint-multiplicity-f1-by-log.png)
+
+PDF: [figures/a-ocpt-footprint-multiplicity-f1-by-log.pdf](figures/a-ocpt-footprint-multiplicity-f1-by-log.pdf)
 
 Smallest memory relative to M_100 with Footprint F1 (multiplicity) ≥ 0.95:
 
@@ -108,9 +124,17 @@ Footprint precision (multiplicity) / Footprint fitness (multiplicity) of the bud
 
 ### Structural F1
 
-![Structural F1 of A_ocpt](figures/a-ocpt-structural-f1.png)
+Per heuristic, one line per log:
+
+![Structural F1 of A_ocpt per heuristic](figures/a-ocpt-structural-f1.png)
 
 PDF: [figures/a-ocpt-structural-f1.pdf](figures/a-ocpt-structural-f1.pdf)
+
+Per log, one line per heuristic:
+
+![Structural F1 of A_ocpt per log](figures/a-ocpt-structural-f1-by-log.png)
+
+PDF: [figures/a-ocpt-structural-f1-by-log.pdf](figures/a-ocpt-structural-f1-by-log.pdf)
 
 Smallest memory relative to M_100 with Structural F1 ≥ 0.95:
 
@@ -166,9 +190,17 @@ Precision and recall of the unbounded run against the offline model:
 
 ### Structural F1
 
-![Structural F1 of OC-DFG (Liss)](figures/oc-dfg-liss-structural-f1.png)
+Per heuristic, one line per log:
+
+![Structural F1 of OC-DFG (Liss) per heuristic](figures/oc-dfg-liss-structural-f1.png)
 
 PDF: [figures/oc-dfg-liss-structural-f1.pdf](figures/oc-dfg-liss-structural-f1.pdf)
+
+Per log, one line per heuristic:
+
+![Structural F1 of OC-DFG (Liss) per log](figures/oc-dfg-liss-structural-f1-by-log.png)
+
+PDF: [figures/oc-dfg-liss-structural-f1-by-log.pdf](figures/oc-dfg-liss-structural-f1-by-log.pdf)
 
 Smallest memory relative to M_100 with Structural F1 ≥ 0.95:
 
@@ -224,9 +256,17 @@ Precision and recall of the unbounded run against the offline model:
 
 ### Structural F1
 
-![Structural F1 of OCPN (Liss)](figures/ocpn-liss-structural-f1.png)
+Per heuristic, one line per log:
+
+![Structural F1 of OCPN (Liss) per heuristic](figures/ocpn-liss-structural-f1.png)
 
 PDF: [figures/ocpn-liss-structural-f1.pdf](figures/ocpn-liss-structural-f1.pdf)
+
+Per log, one line per heuristic:
+
+![Structural F1 of OCPN (Liss) per log](figures/ocpn-liss-structural-f1-by-log.png)
+
+PDF: [figures/ocpn-liss-structural-f1-by-log.pdf](figures/ocpn-liss-structural-f1-by-log.pdf)
 
 Smallest memory relative to M_100 with Structural F1 ≥ 0.95:
 
@@ -282,9 +322,17 @@ Precision and recall of the unbounded run against the offline model:
 
 ### Structural F1
 
-![Structural F1 of TOTeM (Liss)](figures/totem-liss-structural-f1.png)
+Per heuristic, one line per log:
+
+![Structural F1 of TOTeM (Liss) per heuristic](figures/totem-liss-structural-f1.png)
 
 PDF: [figures/totem-liss-structural-f1.pdf](figures/totem-liss-structural-f1.pdf)
+
+Per log, one line per heuristic:
+
+![Structural F1 of TOTeM (Liss) per log](figures/totem-liss-structural-f1-by-log.png)
+
+PDF: [figures/totem-liss-structural-f1-by-log.pdf](figures/totem-liss-structural-f1-by-log.pdf)
 
 Smallest memory relative to M_100 with Structural F1 ≥ 0.95:
 

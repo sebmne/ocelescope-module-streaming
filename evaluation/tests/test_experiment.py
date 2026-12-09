@@ -113,6 +113,8 @@ def test_an_experiment_runs_resumes_and_reports(tmp_path: Path, monkeypatch: pyt
     for name in ("ocpt-footprint-control-f1", "ocpt-structural-f1", "liss-ocdfg-structural-f1"):
         assert f"figures/{name}.png" in report
         assert (experiment.output_folder / "figures" / f"{name}.pdf").exists()
+        assert f"figures/{name}-by-log.png" in report
+        assert (experiment.output_folder / "figures" / f"{name}-by-log.pdf").exists()
     assert "Precision and recall of the unbounded run" in report
     assert "Structural precision / Structural recall of the budgeted runs" in report
     assert "Footprint precision (control flow) / Footprint fitness (control flow)" in report
