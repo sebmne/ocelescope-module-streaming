@@ -4,6 +4,9 @@ Each workpiece is stored in its own Parquet file under `runs/`, named after the 
 key that changes whenever anything that affects its runs changes. A finished workpiece is thus
 skipped when an experiment is run again, and a changed one is run anew. `results.parquet` combines
 the workpieces of the current experiment for the report.
+
+The processing times of the events of the timed runs are histograms, kept apart from the measures in
+`runs/<workpiece>-<key>.timings.parquet` and combined into `timings.parquet` (`TIMING_COLUMNS`).
 """
 
 import hashlib
@@ -45,6 +48,10 @@ COLUMNS = (
 has "unbounded", "coalition" (with the bounded buffers in `coalition`, joined by "+") and
 "shapley"."""
 
+TIMING_COLUMNS = ("log", "algorithm", "heuristic", "seed", "fraction", "bin", "events")
+"""The columns of the timing table: per run, the number of events whose processing time falls into
+the bin (`pipeline.timing_bin`)."""
+
 
 def workpiece_key(
     workpiece: Workpiece,
@@ -68,6 +75,11 @@ def workpiece_key(
         "fallback": fallback.model_dump(mode="json"),
     }
     content["split"] = "water"
+    if kind == "sweep":
+        # The budget is a fraction of the need of the heuristic (M_H), not of the sum of the peaks,
+        # and every budgeted run is timed.
+        content["reference"] = "heuristic-need"
+        content["timed"] = True
     if kind != "sweep":
         content["kind"] = kind
     if kind == "shapley":
@@ -117,6 +129,26 @@ def to_frame(experiment: str, workpiece: Workpiece, results: Iterable[RunResult]
     return frame.astype({"seed": "Int64", "fraction": "Float64", "memory": "Float64", "memory_fraction": "Float64"})
 
 
+def timings_frame(workpiece: Workpiece, results: Iterable[RunResult]) -> pd.DataFrame:
+    """The timing histograms of the runs of a workpiece."""
+    rows = [
+        {
+            "log": workpiece.log.key,
+            "algorithm": workpiece.algorithm.name,
+            "heuristic": workpiece.heuristic.title,
+            "seed": result.seed,
+            "fraction": result.fraction,
+            "bin": index,
+            "events": count,
+        }
+        for result in results
+        if result.timings is not None
+        for index, count in sorted(result.timings.items())
+    ]
+    frame = pd.DataFrame(rows, columns=list(TIMING_COLUMNS))
+    return frame.astype({"seed": "Int64", "fraction": "Float64", "bin": "int64", "events": "int64"})
+
+
 class ResultStore:
     """The results of an experiment in a folder."""
 
@@ -128,31 +160,58 @@ class ResultStore:
     def combined(self) -> Path:
         return self.folder / "results.parquet"
 
+    @property
+    def combined_timings(self) -> Path:
+        return self.folder / "timings.parquet"
+
     def path(self, workpiece: Workpiece, key: str) -> Path:
         return self.runs / f"{workpiece.name}-{key}.parquet"
+
+    @staticmethod
+    def timings_path(path: Path) -> Path:
+        """The timings that belong to the runs stored in `path`."""
+        return path.with_suffix(".timings.parquet")
 
     def has(self, workpiece: Workpiece, key: str) -> bool:
         return self.path(workpiece, key).exists()
 
-    def write(self, workpiece: Workpiece, key: str, frame: pd.DataFrame) -> Path:
-        """Stores the runs of a workpiece, replacing those of earlier versions of it."""
+    def write(self, workpiece: Workpiece, key: str, frame: pd.DataFrame, timings: pd.DataFrame | None = None) -> Path:
+        """Stores the runs of a workpiece and their timings, replacing those of earlier versions of
+        it."""
         self.runs.mkdir(parents=True, exist_ok=True)
         # Only a hash may follow the name: "…__LFU" must not match the files of "…__LFU-DA".
-        version = re.compile(re.escape(workpiece.name) + r"-[0-9a-f]+\.parquet")
+        version = re.compile(re.escape(workpiece.name) + r"-[0-9a-f]+(\.timings)?\.parquet")
         for stale in self.runs.glob(f"{workpiece.name}-*.parquet"):
             if version.fullmatch(stale.name):
                 stale.unlink()
         path = self.path(workpiece, key)
         frame.to_parquet(path, index=False)
+        if timings is not None and not timings.empty:
+            timings.to_parquet(self.timings_path(path), index=False)
         return path
 
     def combine(self, paths: Iterable[Path]) -> pd.DataFrame:
-        """Writes `results.parquet` from the given workpiece files and returns it."""
+        """Writes `results.parquet` and `timings.parquet` from the given workpiece files and returns
+        the results."""
+        paths = list(paths)
         frame = pd.concat([pd.read_parquet(path) for path in paths], ignore_index=True)
         frame.to_parquet(self.combined, index=False)
+        timings = [self.timings_path(path) for path in paths if self.timings_path(path).exists()]
+        if timings:
+            pd.concat([pd.read_parquet(path) for path in timings], ignore_index=True).to_parquet(
+                self.combined_timings, index=False
+            )
+        else:
+            self.combined_timings.unlink(missing_ok=True)
         return frame
 
 
 def read_results(path: Path) -> pd.DataFrame:
     """Reads a combined results file, or the `results.parquet` of an experiment folder."""
     return pd.read_parquet(path / "results.parquet" if path.is_dir() else path)
+
+
+def read_timings(folder: Path) -> pd.DataFrame | None:
+    """Reads the `timings.parquet` of an experiment folder, or None if it has none."""
+    path = folder / "timings.parquet"
+    return pd.read_parquet(path) if path.exists() else None

@@ -8,20 +8,31 @@ streaming algorithms of `ocelescope-module-streaming` with offline miners under 
 A **workpiece** (S, A, H) is a stream S (a log of the catalog `data/event_logs.json`), a streaming
 algorithm A and a heuristic H that serves all buffers of A. For every workpiece:
 
-1. **Unbounded run.** A runs on S without evictions. The peak of every buffer gives
-   M_100 = Σ peak_b. Its model is compared with the offline model, which shows what the algorithm
-   gets wrong by design.
-2. **Budgeted runs.** For every budget fraction f, the budget M = f · M_100 is split over the
-   buffers by water-filling: the need of a buffer is the memory it takes to hold its peak (capacity
-   plus private buffers of the heuristic), and every buffer gets M_b = min(need_b, λ), with the
-   highest level λ at which the budgets add up to at most M. Small buffers thus get their peaks
-   first, and the large ones share the rest equally. The capacity of a buffer is the largest whose
-   memory fits into M_b. A runs on S, and its final model is compared with the offline model.
-3. **Report.** Two figures per algorithm and measure: one with a panel per heuristic and a line per
-   log, and one (`…-by-log`) with a panel per log and a line per heuristic, both plotted against the memory the run actually had relative to M_100, from the full memory on the
-   left to the smallest budget on the right. Tables give the precision and recall (fitness for the
-   footprints) of the unbounded run, and of the budgeted runs at f = 0.1, 0.01 and 0.005 per
-   heuristic and log, as Liss et al. and Löseke report them.
+1. **Unbounded run.** A runs on S without evictions, which gives the peak of every buffer. Its
+   model is compared with the offline model, which shows what the algorithm gets wrong by design.
+2. **Memory needed by H.** The need of a buffer is the memory it takes to hold its peak: the
+   capacity plus the private buffers of H (FIFO, LRU, LFU and LFU-DA keep one of the same capacity,
+   random replacement none, the lifecycle heuristic one plus a histogram of all η pairs). Their sum
+   is M_H, the most memory a run with H ever needs. A run without evictions never asks its
+   heuristic, so the peaks, and with them M_H, follow from the one unbounded run.
+3. **Budgeted runs.** For every budget fraction f, the budget M = f · M_H is split over the buffers
+   by water-filling: every buffer gets M_b = min(need_b, λ), with the highest level λ at which the
+   budgets add up to at most M. Small buffers thus get their peaks first, and the large ones share
+   the rest equally. The capacity of a buffer is the largest whose memory fits into M_b. A runs on
+   S, and its final model is compared with the offline model. At f = 1 nothing is evicted, for
+   every heuristic.
+4. **Timed runs.** Every budgeted run is repeated without monitors, and upd is timed for every
+   event (object changes are processed, not timed). The times are kept as a histogram per run, in
+   bins about 4.7 % wide.
+5. **Report.** A table of M_H per algorithm, log and heuristic. Two figures per algorithm and
+   measure: one (`…-by-log`) with a panel per log and a line per heuristic, to compare the
+   heuristics, and below it one with a panel per heuristic and a line per log, both plotted against
+   the memory the run actually had relative to M_H, from the full memory on the left to the
+   smallest budget on the right. Tables give the precision and recall (fitness for the footprints)
+   of the unbounded run, and of the budgeted runs at f = 0.1, 0.01 and 0.005 per heuristic and log,
+   as Liss et al. and Löseke report them. Last, one figure of boxplots of the processing time per
+   event: a panel per algorithm, a group per log and a box per heuristic, pooling all budgeted runs
+   (whiskers at the 5th and 95th percentiles).
 
 Buffers that H cannot serve (the lifecycle heuristic needs object types and activities) use the
 fallback heuristic of the experiment.
@@ -60,6 +71,9 @@ The output goes to `evaluation/results/<experiment>/`:
 - `results.parquet` — all runs of the experiment, one row per run and measure
 - `report.md` and `figures/` — the report, with every figure as PNG and PDF
 - `results.csv` — the same table as `results.parquet`, for analyses and plots of your own (see below)
+- `timings.parquet` — the processing times per event: per run (log, algorithm, heuristic, seed,
+  fraction), the number of `events` in each histogram `bin` (bin i holds the times t in ns with
+  ⌊50 · log10 t⌋ = i)
 
 New logs are added to `data/event_logs.json` and named in the `logs` of an experiment. The
 experiments of the paper list their logs, so that a new log never joins them unnoticed.
@@ -68,6 +82,10 @@ The BPI Challenge 2017 and 2019 logs run in an experiment of their own,
 `experiments/budget_sweep_bpic.toml`. A process keeps the stream of its workpiece, which takes up to
 10 GB for these logs, so the experiment sets `workers = 1`. `--workers` overrides the setting of an
 experiment; without either, every core runs a process.
+
+The processing times are only comparable if every process runs on an equally fast core. On a CPU
+with performance and efficiency cores (e.g. Apple silicon), set `--workers` to the number of
+performance cores (`sysctl -n hw.perflevel0.physicalcpu` on macOS).
 
 ## Measures
 
@@ -93,8 +111,10 @@ harmonic mean. Each run also records the evictions and premature evictions of ev
 | `footprint.<kind>.fitness`, `.precision`, `.f1` | OCPT only, `<kind>` is `control` or `multiplicity` |
 | `peak.<buffer>` | unbounded run only: the peak size of the buffer |
 | `evictions.<buffer>`, `premature.<buffer>` | evictions, and evictions whose key was inserted again later |
+| `time.event.mean_us` | budgeted runs: the mean processing time per event, in µs (the distribution is in `timings.parquet`) |
 
-A row's `run` is `unbounded` or `budgeted`; randomized heuristics have one row per `seed`. For
+A row's `reference_memory` is M_H for a budgeted run and Σ peak_b for the unbounded run, which has
+no heuristic. A row's `run` is `unbounded` or `budgeted`; randomized heuristics have one row per `seed`. For
 example, with polars:
 
 ```python

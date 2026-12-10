@@ -2,11 +2,12 @@
 
 A workpiece (S, A, H) is a stream, an algorithm and a heuristic. For each workpiece, the pipeline
 runs A on S without evictions to find the peaks of its buffers, then runs it with the memory budget
-f * M_100 for every budget fraction f, and compares each final model with the offline model.
+f * M_H (M_H: the memory H needs to hold every peak) for every budget fraction f, compares each
+final model with the offline model, and times every event of each run.
 
     config     experiments as TOML files
     logs       the log catalog and the replayed streams
-    budget     memory, M_100 and the allocation of a budget to the buffers
+    budget     memory, M_H and the allocation of a budget to the buffers
     targets    per algorithm: what is compared, the offline miner and the measures
     pipeline   the sweep of one workpiece
     runner     all workpieces of an experiment, in parallel and resumable

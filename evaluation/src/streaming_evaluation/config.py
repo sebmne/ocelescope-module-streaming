@@ -95,7 +95,7 @@ class Experiment(_Strict):
         heuristics: The heuristics; each serves all buffers of an algorithm it applies to.
         fallback: The heuristic of buffers that the heuristic of a workpiece cannot serve, e.g.
             buffers without object types and activities for the lifecycle heuristic.
-        fractions: The budget fractions f, with M = f * M_100; for "shapley", the levels f, at
+        fractions: The budget fractions f, with M = f * M_H; for "shapley", the levels f, at
             which every bounded buffer keeps the fraction f of its own peak.
         kind: "sweep" runs every fraction; "shapley" runs every coalition of bounded stream-sized
             buffers at every level and computes the contributions of the buffers to the loss.

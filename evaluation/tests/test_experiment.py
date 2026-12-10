@@ -118,6 +118,13 @@ def test_an_experiment_runs_resumes_and_reports(tmp_path: Path, monkeypatch: pyt
     assert "Precision and recall of the unbounded run" in report
     assert "Structural precision / Structural recall of the budgeted runs" in report
     assert "Footprint precision (control flow) / Footprint fitness (control flow)" in report
+    by_log = report.index("figures/ocpt-structural-f1-by-log.png")
+    assert by_log < report.index("figures/ocpt-structural-f1.png")
+    assert "## Memory needed by each heuristic" in report and "M_H lifecycle" in report
+    assert "figures/time-per-event.png" in report
+    assert (experiment.output_folder / "figures" / "time-per-event.pdf").exists()
+    timings = pd.read_parquet(experiment.output_folder / "timings.parquet")
+    assert set(timings["heuristic"]) == {"fifo", "lifecycle"} and (timings["events"] > 0).all()
     exported = pd.read_csv(experiment.output_folder / "results.csv")
     assert len(exported) == len(frame) and list(exported.columns) == list(frame.columns)
     assert {"precision.edges", "recall.edges"} <= set(exported["measure"])
@@ -166,13 +173,15 @@ def test_storing_a_workpiece_keeps_those_whose_name_extends_it(tmp_path: Path) -
     lfu_da = Workpiece(log, AlgorithmSpec(key="ocpt"), HeuristicSpec(name="lfu_da", label="LFU-DA"))
     store = ResultStore(tmp_path)
     frame = pd.DataFrame({"value": [1.0]})
-    kept = store.write(lfu_da, "aaaa", frame)
-    store.write(lfu, "bbbb", frame)
+    timings = pd.DataFrame({"bin": [150], "events": [3]})
+    kept = store.write(lfu_da, "aaaa", frame, timings)
+    store.write(lfu, "bbbb", frame, timings)
     store.write(lfu, "cccc", frame)
     assert kept.exists()
     assert {p.name for p in (tmp_path / "runs").iterdir()} == {
         f"{lfu.name}-cccc.parquet",
         f"{lfu_da.name}-aaaa.parquet",
+        f"{lfu_da.name}-aaaa.timings.parquet",
     }
 
 
@@ -208,7 +217,7 @@ def test_one_worker_stores_each_workpiece_before_the_next(tmp_path: Path, monkey
     stored_before: list[int] = []
 
     def counting(workpiece, *settings):  # noqa: ANN001, ANN002, ANN202
-        stored_before.append(len(list(runs.iterdir())) if runs.exists() else 0)
+        stored_before.append(len(list(runs.glob("*[0-9a-f].parquet"))) if runs.exists() else 0)
         return original(workpiece, *settings)
 
     monkeypatch.setattr(runner, "sweep", counting)

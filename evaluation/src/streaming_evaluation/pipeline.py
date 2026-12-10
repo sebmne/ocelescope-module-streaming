@@ -1,20 +1,23 @@
 """The budget sweep of one workpiece (S, A, H): a stream, an algorithm and a heuristic.
 
-1. The unbounded run of A on S gives the peak of every buffer and M_100, their sum. Its model is
-   also compared with the offline model, which shows the error the algorithm makes by design,
-   independent of evictions.
-2. For every budget fraction f (and every seed of a randomized heuristic), the budget f * M_100 is
-   allocated to the buffers (`budget.allocate`), A runs on S, and its observation is compared with
-   the offline one.
+1. The unbounded run of A on S gives the peak of every buffer. Its model is also compared with the
+   offline model, which shows the error the algorithm makes by design, independent of evictions.
+2. For every budget fraction f (and every seed of a randomized heuristic), the budget f * M_H, a
+   fraction of the memory M_H that H needs to hold every peak, is allocated to the buffers
+   (`budget.allocate`), A runs on S, and its observation is compared with the offline one.
+3. The same run is repeated without monitors, timing every event (`timed_run`), so that the
+   bookkeeping of the monitor does not count towards the processing time.
 
 The baseline of step 1 depends only on (S, A), so it is shared by all heuristics: the last one is
 cached per process, like the stream.
 """
 
 import time
-from collections.abc import Iterator, Sequence
+from collections import Counter
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
+from math import floor, log10
 from typing import Any
 
 from ocelescope_module_streaming.framework import (
@@ -25,7 +28,7 @@ from ocelescope_module_streaming.framework import (
     StreamingAlgorithm,
     algorithm_class,
 )
-from ocelescope_module_streaming.stream import StreamItem
+from ocelescope_module_streaming.stream import Event, StreamItem
 
 from streaming_evaluation.budget import StreamFacts, allocate
 from streaming_evaluation.config import AlgorithmSpec, HeuristicSpec
@@ -55,23 +58,27 @@ class RunResult:
         fraction: The budget fraction f, or None for the unbounded run.
         seed: The seed of a randomized heuristic.
         memory: mem(A), the memory the run actually had; None for the unbounded run.
-        reference_memory: M_100.
+        reference_memory: M_H for a budgeted run; the sum of the peaks for the unbounded run, which
+            has no heuristic.
         capacities: The capacity of every buffer; empty for the unbounded run.
         measures: The comparison with the offline model and the counts of every buffer.
         seconds: The duration of the run and the comparison.
         coalition: The bounded buffers of a run of the loss game (`shapley`); None otherwise.
         kind: The kind of run if it is neither "unbounded" nor "budgeted", e.g. "coalition".
+        timings: The processing time of the events of the run, as a histogram (`timing_bin`);
+            None if the run was not timed.
     """
 
     fraction: float | None
     seed: int | None
     memory: float | None
-    reference_memory: int
+    reference_memory: float
     capacities: dict[str, int]
     measures: Measures
     seconds: float
     coalition: tuple[str, ...] | None = None
     kind: str | None = None
+    timings: Mapping[int, int] | None = None
 
     @property
     def run(self) -> str:
@@ -82,7 +89,7 @@ class RunResult:
 
     @property
     def memory_fraction(self) -> float | None:
-        """The memory relative to M_100, at which the run is plotted."""
+        """The memory relative to M_H, at which the run is plotted."""
         if self.memory is None:
             return None
         return self.memory / self.reference_memory if self.reference_memory else 0.0
@@ -150,6 +157,60 @@ def compute_baseline(stream: Sequence[StreamItem], algorithm: AlgorithmSpec) -> 
     return Baseline(peaks, reference, StreamFacts.of(stream), result)
 
 
+TIMING_BINS_PER_DECADE = 50
+"""The resolution of the timing histograms: bin i holds the times t (in ns) with
+floor(50 * log10(t)) = i, so a bin is about 4.7 % wide."""
+
+
+def timing_bin(nanoseconds: int) -> int:
+    """The bin of a processing time in the histogram of a run."""
+    return floor(TIMING_BINS_PER_DECADE * log10(max(nanoseconds, 1)))
+
+
+def bin_center(index: int) -> float:
+    """The geometric center of a bin, in nanoseconds."""
+    return 10 ** ((index + 0.5) / TIMING_BINS_PER_DECADE)
+
+
+@dataclass(frozen=True, slots=True)
+class Timings:
+    """The processing times of the events of a run.
+
+    Attributes:
+        histogram: The number of events per bin (`timing_bin`).
+        events: The number of events.
+        nanoseconds: Their total processing time.
+    """
+
+    histogram: dict[int, int]
+    events: int
+    nanoseconds: int
+
+    @property
+    def mean_microseconds(self) -> float:
+        return self.nanoseconds / self.events / 1000 if self.events else 0.0
+
+
+def timed_run(algorithm: StreamingAlgorithm[Any], stream: Sequence[StreamItem]) -> Timings:
+    """Runs the algorithm on the stream and times upd for every event.
+
+    Other stream items (e.g. object changes) are processed but not timed. The algorithm must have
+    no monitor, whose listeners would count towards the time.
+    """
+    step = Run(algorithm).step
+    histogram: Counter[int] = Counter()
+    total = 0
+    clock = time.perf_counter_ns
+    for item in stream:
+        started = clock()
+        step(item)
+        elapsed = clock() - started
+        if isinstance(item.x, Event):
+            histogram[timing_bin(elapsed)] += 1
+            total += elapsed
+    return Timings(dict(histogram), sum(histogram.values()), total)
+
+
 @lru_cache(maxsize=1)
 def _baseline(log: LogEntry, algorithm: str) -> Baseline:
     spec = AlgorithmSpec.model_validate_json(algorithm)
@@ -178,14 +239,18 @@ def budgeted_runs(
             allocation = allocate(specs, config, fallback, base.peaks, fraction, base.facts)
             run = create(algorithm, allocation.buffers)
             measures, _ = evaluate(run, stream, target, base.reference)
+            seconds = time.perf_counter() - started
+            timings = timed_run(create(algorithm, allocation.buffers), stream)
+            measures["time.event.mean_us"] = timings.mean_microseconds
             yield RunResult(
                 fraction=fraction,
                 seed=seed,
                 memory=run.memory,
-                reference_memory=base.reference_memory,
+                reference_memory=allocation.reference,
                 capacities={name: buffer.capacity for name, buffer in allocation.buffers.items()},
                 measures=measures,
-                seconds=time.perf_counter() - started,
+                seconds=seconds,
+                timings=timings.histogram,
             )
 
 

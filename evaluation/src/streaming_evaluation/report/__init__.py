@@ -1,6 +1,7 @@
 """The report of an experiment: `report.md` with its figures as PNG and PDF, and `results.csv`.
 
-It is made from the results table alone, so it can be remade without running anything.
+It is made from the results table (and the timings, if the experiment has them) alone, so it can be
+remade without running anything.
 `results.csv` is the whole table (one row per run and measure, every precision and recall
 included) for analyses and figures of one's own, e.g. with polars.
 """
@@ -20,7 +21,9 @@ from streaming_evaluation.report.plots import (
     save,
     shapley_figure,
     sweep_figure,
+    timing_figure,
 )
+from streaming_evaluation.results import read_timings
 from streaming_evaluation.targets import target_for
 
 THRESHOLD = 0.95
@@ -41,6 +44,7 @@ def make_report(frame: pd.DataFrame, folder: Path) -> Path:
     styles = log_styles(list(frame["log"]))
     by_heuristic = heuristic_styles(list(pd.unique(frame["heuristic"])))
     lines = [f"# Evaluation: {', '.join(pd.unique(frame['experiment']))}", "", *_overview(frame)]
+    lines += _reference_memory(frame)
     for algorithm, rows in frame.groupby("algorithm", sort=False):
         key = str(rows["algorithm_key"].iloc[0])
         headline = [m for m in target_for(key).headline if m in set(rows["measure"])]
@@ -60,24 +64,78 @@ def make_report(frame: pd.DataFrame, folder: Path) -> Path:
             lines += [
                 f"### {label(measure)}",
                 "",
-                "Per heuristic, one line per log:",
-                "",
-                f"![{label(measure)} of {algorithm} per heuristic](figures/{name}.png)",
-                "",
-                f"PDF: [figures/{name}.pdf](figures/{name}.pdf)",
-                "",
                 "Per log, one line per heuristic:",
                 "",
                 f"![{label(measure)} of {algorithm} per log](figures/{name}-by-log.png)",
                 "",
                 f"PDF: [figures/{name}-by-log.pdf](figures/{name}-by-log.pdf)",
                 "",
+                "Per heuristic, one line per log:",
+                "",
+                f"![{label(measure)} of {algorithm} per heuristic](figures/{name}.png)",
+                "",
+                f"PDF: [figures/{name}.pdf](figures/{name}.pdf)",
+                "",
                 *_reached(measured, measure),
                 *_precision_recall(rows, measure),
             ]
+    lines += _timings(read_timings(folder), frame, by_heuristic, folder)
     path = folder / "report.md"
     path.write_text("\n".join(lines))
     return path
+
+
+def _reference_memory(frame: pd.DataFrame) -> list[str]:
+    """M_H of every heuristic, per algorithm and log: the memory it needs to hold every peak."""
+    budgeted = frame[frame["run"] == "budgeted"]
+    if budgeted.empty:
+        return []
+    needs = budgeted.groupby(["algorithm", "log", "heuristic"], sort=False)["reference_memory"].first()
+    unbounded = frame[frame["run"] == "unbounded"].groupby(["algorithm", "log"], sort=False)["reference_memory"].first()
+    heuristics = list(pd.unique(budgeted["heuristic"]))
+    keys = list(dict.fromkeys((str(a), str(log)) for a, log, _ in needs.index))
+    body = [
+        [
+            algorithm,
+            log,
+            f"{unbounded.get((algorithm, log), float('nan')):.0f}",
+            *(f"{needs[(algorithm, log, h)]:.0f}" if (algorithm, log, h) in needs.index else "–" for h in heuristics),
+        ]
+        for algorithm, log in sorted(keys)
+    ]
+    return [
+        "## Memory needed by each heuristic",
+        "",
+        "M_H is the memory heuristic H needs to hold the peak of every buffer of the unbounded run: the capacities "
+        "plus the private buffers of H (and of the fallback, for buffers H cannot serve). Σ peaks is the capacity "
+        "alone, which is what random replacement needs. Every budgeted run of H has the memory f · M_H.",
+        "",
+        *_table(["Algorithm", "Log", "Σ peaks", *(f"M_H {h}" for h in heuristics)], body),
+        "",
+    ]
+
+
+def _timings(
+    timings: pd.DataFrame | None, frame: pd.DataFrame, styles: dict[str, tuple[str, str]], folder: Path
+) -> list[str]:
+    """The boxplots of the processing time per event, per algorithm, log and heuristic."""
+    if timings is None or timings.empty:
+        return []
+    algorithms = [a for a in pd.unique(frame["algorithm"]) if a in set(timings["algorithm"])]
+    save(timing_figure(timings, algorithms, styles), folder / "figures" / "time-per-event")
+    return [
+        "## Processing time per event",
+        "",
+        "![Processing time per event](figures/time-per-event.png)",
+        "",
+        "PDF: [figures/time-per-event.pdf](figures/time-per-event.pdf)",
+        "",
+        "The time of upd for every event of every budgeted run (all fractions f and seeds pooled), timed in a "
+        "repetition of the run without monitors. Boxes span the quartiles with the median; whiskers reach the "
+        "5th and 95th percentiles. Times are kept in bins about 4.7 % wide, so the quantiles are exact to that "
+        "width. Other stream items (object changes) are not timed.",
+        "",
+    ]
 
 
 def _overview(frame: pd.DataFrame) -> list[str]:
@@ -101,9 +159,9 @@ def _overview(frame: pd.DataFrame) -> list[str]:
         *lines,
         f"- Budget fractions f: {fractions}",
         "",
-        "Each budgeted run has the memory f · M_100, where M_100 is the sum of the buffer peaks of the "
-        "unbounded run. Plots show the memory the run actually had relative to M_100; the dashed line "
-        "marks M_100.",
+        "Each budgeted run of a heuristic H has the memory f · M_H, where M_H is the memory H needs to hold "
+        "the peak of every buffer of the unbounded run (see the table below). Plots show the memory the run "
+        "actually had relative to M_H; the dashed line marks M_H, at which nothing is evicted.",
         "",
     ]
 
@@ -119,7 +177,7 @@ def _unbounded(rows: pd.DataFrame, headline: list[str]) -> list[str]:
     }
     memory = {str(log): int(m) for log, m in zip(unbounded["log"], unbounded["reference_memory"], strict=True)}
     peaks = sorted({measure for _, measure in values if measure.startswith("peak.")})
-    header = ["Log", "M_100", *(label(m) for m in headline), *(f"peak {m.removeprefix('peak.')}" for m in peaks)]
+    header = ["Log", "Σ peaks", *(label(m) for m in headline), *(f"peak {m.removeprefix('peak.')}" for m in peaks)]
     body = [
         [
             log,
@@ -183,7 +241,7 @@ def _precision_recall(rows: pd.DataFrame, measure: str) -> list[str]:
         for log in sorted(pd.unique(chosen["log"]))
     ]
     caption = (
-        f"{label(precision)} / {label(recall)} of the budgeted runs at the budget f · M_100 "
+        f"{label(precision)} / {label(recall)} of the budgeted runs at the budget f · M_H "
         "(mean over the seeds of a randomized heuristic):"
     )
     return [caption, "", *_table(header, body), ""]
@@ -305,7 +363,7 @@ def _reached(rows: pd.DataFrame, measure: str) -> list[str]:
             reached = curve[curve["y"] >= THRESHOLD]["x"]
             cells.append(f"{reached.min():.3g}" if not reached.empty else "–")
         body.append(cells)
-    caption = f"Smallest memory relative to M_100 with {label(measure)} ≥ {THRESHOLD}:"
+    caption = f"Smallest memory relative to M_H with {label(measure)} ≥ {THRESHOLD}:"
     return [caption, "", *_table(["Heuristic", *logs], body), ""]
 
 

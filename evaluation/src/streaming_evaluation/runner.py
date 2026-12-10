@@ -21,7 +21,7 @@ from ocelescope_module_streaming.framework import (
 from streaming_evaluation.config import Experiment
 from streaming_evaluation.logs import select_logs
 from streaming_evaluation.pipeline import Workpiece, sweep
-from streaming_evaluation.results import ResultStore, commit, to_frame, workpiece_key
+from streaming_evaluation.results import ResultStore, commit, timings_frame, to_frame, workpiece_key
 from streaming_evaluation.shapley import shapley
 from streaming_evaluation.targets import target_for
 
@@ -148,7 +148,8 @@ def run_experiment(experiment: Experiment, workers: int | None = None, force: bo
                 log.exception("[%d/%d] %s failed", done, len(pending), workpiece.name)
                 failed.append(workpiece.name)
                 continue
-            store.write(workpiece, key, to_frame(experiment.name, workpiece, results, revision))
+            frame = to_frame(experiment.name, workpiece, results, revision)
+            store.write(workpiece, key, frame, timings_frame(workpiece, results))
             log.info("[%d/%d] %s (%.0f s)", done, len(pending), workpiece.name, time.perf_counter() - started)
     if failed:
         raise FailedWorkpieces(f"{len(failed)} workpieces failed: {', '.join(failed)}")

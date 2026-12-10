@@ -1,7 +1,8 @@
 """Figures: for each algorithm and measure, one panel per heuristic with one line per log, and one
-panel per log with one line per heuristic.
+panel per log with one line per heuristic; and the boxplots of the processing time per event.
 
-The x-axis is the memory a run actually had relative to M_100 (log scale), so the logs share it. It
+The x-axis is the memory a run actually had relative to M_H, the memory the heuristic needs to hold
+every peak (log scale), so the logs and heuristics share it. It
 runs from the full memory on the left to the smallest budget on the right, so a curve reads as the
 quality lost while the memory shrinks.
 Randomized heuristics show the mean over their seeds and a band from the minimum to the maximum.
@@ -23,6 +24,9 @@ import pandas as pd  # noqa: E402
 from matplotlib.axes import Axes  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
+from matplotlib.patches import Patch  # noqa: E402
+
+from streaming_evaluation.pipeline import bin_center  # noqa: E402
 
 COLORS = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 """The categorical palette, in its fixed order (validated for color-vision deficiencies)."""
@@ -122,7 +126,7 @@ def sweep_figure(
         axes[index // columns][index % columns].set_visible(False)
     # The panels share the x-axis, so inverting one inverts all; inverting each would undo it.
     axes[0][0].invert_xaxis()
-    figure.supxlabel("Memory relative to $M_{100}$", fontsize=10, color=TEXT)
+    figure.supxlabel("Memory relative to $M_H$", fontsize=10, color=TEXT)
     figure.supylabel(label(measure), fontsize=10, color=TEXT)
     handles = [
         Line2D([], [], color=color, marker=marker, markersize=4, linewidth=1.5, label=line)
@@ -141,6 +145,88 @@ def sweep_figure(
         fontsize=9,
     )
     figure.tight_layout(rect=(0, 0, 1, top))
+    return figure
+
+
+def box_stats(bins: pd.Series, events: pd.Series) -> dict[str, float]:
+    """Boxplot statistics of a timing histogram, in microseconds: quartiles, median, and whiskers at
+    the 5th and 95th percentiles. A quantile is the center of the bin that holds it."""
+    histogram = events.groupby(bins.to_numpy()).sum().sort_index()
+    cumulative = histogram.cumsum() / histogram.sum()
+
+    def quantile(q: float) -> float:
+        index = int(cumulative.index[cumulative.to_numpy() >= q][0])
+        return bin_center(index) / 1000
+
+    return {
+        "whislo": quantile(0.05),
+        "q1": quantile(0.25),
+        "med": quantile(0.5),
+        "q3": quantile(0.75),
+        "whishi": quantile(0.95),
+    }
+
+
+def timing_figure(timings: pd.DataFrame, algorithms: Sequence[str], styles: dict[str, Style]) -> Figure:
+    """Boxplots of the processing time per event: a panel per algorithm, a group per log and a box
+    per heuristic, pooling the events of all budgeted runs of the heuristic on the log.
+
+    Args:
+        timings: The timing histograms (`results.TIMING_COLUMNS`).
+        algorithms: The algorithms, in the order of the panels.
+        styles: The style of every heuristic.
+    """
+    logs = sorted(pd.unique(timings["log"]))
+    heuristics = [h for h in styles if h in set(timings["heuristic"])]
+    columns = min(len(algorithms), 2)
+    rows = ceil(len(algorithms) / columns)
+    figure, axes = plt.subplots(rows, columns, squeeze=False, figsize=(5.2 * columns, 3.0 * rows + 0.6))
+    width = 0.8 / len(heuristics)
+    for index, algorithm in enumerate(algorithms):
+        ax = axes[index // columns][index % columns]
+        shown = timings[timings["algorithm"] == algorithm]
+        for position, log in enumerate(logs):
+            for slot, heuristic in enumerate(heuristics):
+                cell = shown[(shown["log"] == log) & (shown["heuristic"] == heuristic)]
+                if cell.empty:
+                    continue
+                color, _ = styles[heuristic]
+                ax.bxp(
+                    [box_stats(cell["bin"], cell["events"])],
+                    positions=[position - 0.4 + width * (slot + 0.5)],
+                    widths=width * 0.8,
+                    showfliers=False,
+                    patch_artist=True,
+                    boxprops={"facecolor": color, "edgecolor": color, "alpha": 0.85, "linewidth": 0.8},
+                    medianprops={"color": "white", "linewidth": 1.4},
+                    whiskerprops={"color": color, "linewidth": 1.0},
+                    capprops={"color": color, "linewidth": 1.0},
+                )
+        ax.set_xticks(range(len(logs)), logs)
+        ax.set_xlim(-0.5, len(logs) - 0.5)
+        ax.set_yscale("log")
+        ax.set_title(str(algorithm), fontsize=10, color=TEXT)
+        ax.grid(axis="y", which="major", color=GRID, linewidth=0.6)
+        ax.set_axisbelow(True)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color("#9c9c9c")
+        ax.tick_params(colors=TEXT, labelsize=8)
+    for index in range(len(algorithms), rows * columns):
+        axes[index // columns][index % columns].set_visible(False)
+    figure.supylabel("Processing time per event (µs)", fontsize=10, color=TEXT)
+    handles = [Patch(facecolor=styles[h][0], edgecolor=styles[h][0], alpha=0.85, label=h) for h in heuristics]
+    legend_rows = ceil(len(handles) / 6)
+    figure.legend(
+        handles=handles,
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1),
+        ncol=min(len(handles), 6),
+        frameon=False,
+        fontsize=9,
+    )
+    figure.tight_layout(rect=(0, 0, 1, 1 - (0.05 + 0.03 * legend_rows) / rows))
     return figure
 
 

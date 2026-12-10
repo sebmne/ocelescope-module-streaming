@@ -5,7 +5,8 @@
 name = "budget_sweep_bpic"
 logs = ["bpic17", "bpic19"]
 workers = 1
-fractions = [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 1.5, 2.0]
+# Fractions of M_H, the memory the heuristic needs to hold every peak: at f = 1 nothing is evicted.
+fractions = [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0]
 
 # Buffers that the heuristic of a workpiece cannot serve (lifecycle needs object types and activities).
 fallback = { name = "lru" }
