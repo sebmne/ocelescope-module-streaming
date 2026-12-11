@@ -1,6 +1,14 @@
-"""Object-centric process trees (OCPTs, van Detten et al., ICPM 2024) as an Ocelescope resource."""
+"""Object-centric process trees (OCPTs, van Detten et al., ICPM 2024) as an Ocelescope resource,
+and what they are built from.
+
+An OCPT is built from a divergence-free directly-follows (DF²) graph and the activity-type
+relations (Mühlmeyer et al., BPMW 2026): an inductive miner turns the graph into a process tree,
+and `build_ocpt` annotates its activity leaves with the relations. A_ocpt finds the graph and the
+relations in its buffers; the offline DF² miner of the evaluation finds them in a whole stream.
+"""
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Literal
 
 from ocelescope import Resource
@@ -55,6 +63,46 @@ class OCPTNode(BaseModel):
         return f"{SYMBOLS[self.kind]}({', '.join(child.notation() for child in self.children)})"
 
 
+ActivityType = tuple[str, str]
+"""A pair (activity, object type)."""
+
+
+@dataclass(frozen=True, slots=True)
+class DF2Graph:
+    """A DF² graph (Σ, E, S, Z).
+
+    Attributes:
+        activities: The activities Σ.
+        edges: The edges E; (a', a) is an edge if a directly follows a' for an object whose type
+            does not diverge for both activities.
+        starts: The start activities S.
+        ends: The end activities Z.
+    """
+
+    activities: frozenset[str]
+    edges: frozenset[tuple[str, str]]
+    starts: frozenset[str]
+    ends: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class Relations:
+    """The activity-type relations, as sets of pairs (activity, object type).
+
+    Attributes:
+        rel: Related: some event of the activity involves an object of the type.
+        con: Convergent: some event of the activity involves several objects of the type.
+        div: Divergent: two events of the activity agree on their objects of the type, but not on
+            all of their objects.
+        deficient: Deficient: related, and some event of the activity involves no object of the type.
+    """
+
+    rel: frozenset[ActivityType]
+    con: frozenset[ActivityType]
+    div: frozenset[ActivityType]
+    deficient: frozenset[ActivityType]
+
+
 class OCPT(Resource):
     """An object-centric process tree."""
 
@@ -78,6 +126,29 @@ class OCPT(Resource):
 
         draw(self.root)
         return Graph(nodes=nodes, edges=edges, layout_config=ORDERED_TREE_LAYOUT)
+
+
+def build_ocpt(tree: OCPTNode, relations: Relations) -> OCPT:
+    """The OCPT of a mined process tree: every activity leaf gets rel(a), div(a), con(a) and def(a)."""
+    return OCPT(root=annotate(tree, relations))
+
+
+def annotate(node: OCPTNode, relations: Relations) -> OCPTNode:
+    """Returns a copy of the tree whose activity leaves carry their activity-type relations."""
+    if node.kind != "activity":
+        return node.model_copy(update={"children": [annotate(child, relations) for child in node.children]})
+
+    def types(pairs: frozenset[ActivityType]) -> list[str]:
+        return sorted(object_type for activity, object_type in pairs if activity == node.activity)
+
+    return node.model_copy(
+        update={
+            "rel": types(relations.rel),
+            "div": types(relations.div),
+            "con": types(relations.con),
+            "deficient": types(relations.deficient),
+        }
+    )
 
 
 def _draw_symbol(node: OCPTNode) -> GraphNode:

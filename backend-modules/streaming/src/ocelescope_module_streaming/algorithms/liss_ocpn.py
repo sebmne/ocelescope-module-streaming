@@ -21,10 +21,10 @@ from typing import Any, NamedTuple
 
 from pydantic import Field
 
+from ocelescope_module_streaming.algorithms.helpers.inductive_miner import inductive_miner
 from ocelescope_module_streaming.algorithms.helpers.liss_coupling import CouplingParams, synchronized
 from ocelescope_module_streaming.algorithms.liss_ocdfg import LissOCDFG, group_rows, ocdfg_members, upd_ocdfg
 from ocelescope_module_streaming.framework import BufferSpec, CoupledRemoval, StreamingAlgorithm, register_algorithm
-from ocelescope_module_streaming.inductive_miner import inductive_miner
 from ocelescope_module_streaming.models import OCPetriNet, build_ocpn
 from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, tobj
 

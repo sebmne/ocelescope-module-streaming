@@ -1,21 +1,17 @@
 """OCPTs: compared behaviorally by the footprints of the trees, and structurally by the DF² graph
 and the activity-type relations they are mined from.
 
-The offline miner is the DF² miner (`offline_df2`). The footprints are the main measure (Löseke
-2025 found structural comparisons of mined process models unreliable). The structural scores
-catch errors the footprints hide where no cut applies and the miner returns a flower model.
+The footprints are the main measure (Löseke 2025 found structural comparisons of mined process
+models unreliable). The structural scores catch errors the footprints hide where no cut applies
+and the miner returns a flower model.
 """
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from ocelescope_module_streaming.algorithms import OnlineOCPT
 from ocelescope_module_streaming.framework import StreamingAlgorithm
-from ocelescope_module_streaming.models import OCPT
-from ocelescope_module_streaming.offline_algorithms.df2 import DF2Graph, Relations, build_ocpt, offline_df2
-from ocelescope_module_streaming.stream import StreamItem
-from pydantic import BaseModel
+from ocelescope_module_streaming.models import OCPT, DF2Graph, Relations
 
 from streaming_evaluation.footprint import compare_footprints
 from streaming_evaluation.scores import Measures, Score, f1, structural
@@ -34,11 +30,6 @@ class OCPTObservation:
 def observe_ocpt(algorithm: StreamingAlgorithm[Any]) -> OCPTObservation:
     assert isinstance(algorithm, OnlineOCPT)
     return OCPTObservation(algorithm.graph(), algorithm.relations(), algorithm.emit())
-
-
-def offline_ocpt(stream: Sequence[StreamItem], _params: BaseModel | None = None) -> OCPTObservation:
-    graph, relations = offline_df2(stream)
-    return OCPTObservation(graph, relations, build_ocpt(graph, relations))
 
 
 def compare_ocpts(model: OCPTObservation, reference: OCPTObservation) -> Measures:
@@ -75,7 +66,6 @@ OCPT_TARGET = register_target(
     Target(
         "OCPT",
         observe_ocpt,
-        offline_ocpt,
         compare_ocpts,
         headline=("footprint.control.f1", "footprint.multiplicity.f1", "structural.f1"),
     ),

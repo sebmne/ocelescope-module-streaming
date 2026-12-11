@@ -1,10 +1,9 @@
-"""Evaluation targets: how the runs of an algorithm are compared with the offline model.
+"""Evaluation targets: how the runs of an algorithm are compared with its unbounded run.
 
-A target tells the pipeline three things about an algorithm:
+A target tells the pipeline two things about an algorithm:
 
     observe   what to take from a finished run, e.g. its model, or intermediate structures;
-    offline   the same, computed by an offline miner from the whole stream;
-    compare   the measures of an observation against the offline one.
+    compare   the measures of the observation of a budgeted run against that of the unbounded run.
 
 Each target is registered for the keys of the algorithms it evaluates. Supporting a new algorithm
 means registering it in the framework and registering a target for it here (or reusing one for the

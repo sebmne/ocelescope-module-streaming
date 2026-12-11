@@ -26,6 +26,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from ocelescope_module_streaming.algorithms.directly_follows import DirectlyFollows, upd_df
+from ocelescope_module_streaming.algorithms.helpers.inductive_miner import mine
 from ocelescope_module_streaming.framework import (
     BufferSpec,
     CoupledRemoval,
@@ -33,8 +34,7 @@ from ocelescope_module_streaming.framework import (
     StreamingAlgorithm,
     register_algorithm,
 )
-from ocelescope_module_streaming.models import OCPT, Endpoint
-from ocelescope_module_streaming.offline_algorithms.df2 import ActivityType, DF2Graph, Relations, build_ocpt
+from ocelescope_module_streaming.models import OCPT, ActivityType, DF2Graph, Endpoint, Relations, build_ocpt
 from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, TypedObject, tobj
 
 CON, DIV, DEF = "con", "div", "def"
@@ -186,4 +186,4 @@ class OnlineOCPT(StreamingAlgorithm[OCPT]):
         )
 
     def emit(self) -> OCPT:
-        return build_ocpt(self.graph(), self.relations())
+        return build_ocpt(mine(self.graph()), self.relations())

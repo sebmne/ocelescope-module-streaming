@@ -4,19 +4,21 @@ from collections.abc import Sequence
 
 import pytest
 from ocelescope.resource.default.petri_net import Arc, ArcType, PetriNet, Place, Transition
+from ocelescope_module_streaming.algorithms.helpers.inductive_miner import inductive_miner
 from ocelescope_module_streaming.algorithms.liss_ocpn import MINER_PARAMETERS, LissOCPN
 from ocelescope_module_streaming.framework import BufferConfig, HeuristicConfig
 from ocelescope_module_streaming.framework.run import run
-from ocelescope_module_streaming.inductive_miner import inductive_miner
 from ocelescope_module_streaming.models import OCPetriNet, build_ocpn
 from ocelescope_module_streaming.stream import Event, StreamItem, tobj
+from oracles import ocpn
+from oracles.ocpn import offline_ocpn
 from support import LOG_PATH, random_stream, running_example
 
 from streaming_evaluation.config import AlgorithmSpec
 from streaming_evaluation.logs import load_stream
-from streaming_evaluation.pipeline import create, evaluate
-from streaming_evaluation.targets import ocpn, target_for
-from streaming_evaluation.targets.ocpn import compare_ocpns, ocpn_elements, offline_ocpn
+from streaming_evaluation.pipeline import compute_baseline, create, evaluate
+from streaming_evaluation.targets import target_for
+from streaming_evaluation.targets.ocpn import compare_ocpns, ocpn_elements
 
 
 def net(places: dict[str, str], transitions: dict[str, str | None], arcs: list[tuple[str, str, bool]]) -> PetriNet:
@@ -108,6 +110,6 @@ def test_a_bounded_run_is_compared() -> None:
     spec, target = AlgorithmSpec(key="liss_ocpn"), target_for("liss_ocpn")
     lru = HeuristicConfig(name="lru")
     buffers = {name: BufferConfig(capacity=2, heuristic=lru) for name in (spec.name for spec in LissOCPN.buffer_specs)}
-    measures, _ = evaluate(create(spec, buffers), stream, target, target.offline(stream, create(spec).params))
+    measures, _ = evaluate(create(spec, buffers), stream, target, compute_baseline(stream, spec).reference)
     assert set(measures) >= {"structural.f1", "precision.pairs", "recall.variable"}
     assert 0 <= measures["structural.f1"] <= 1

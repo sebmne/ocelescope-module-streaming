@@ -9,16 +9,20 @@ import pytest
 from ocelescope_module_streaming.algorithms import TotemParams
 from ocelescope_module_streaming.framework import BufferConfig, HeuristicConfig, algorithm_class
 from ocelescope_module_streaming.stream import StreamItem
-from support import LOG_PATH, random_stream, running_example
+from oracles.ocdfg import offline_liss_ocdfg
+from oracles.ocpt import offline_ocpt
+from oracles.totem import offline_totem
+from support import LOG_PATH, random_stream, running_example, totem_edge_cases
 
 from streaming_evaluation.config import AlgorithmSpec
 from streaming_evaluation.logs import load_stream
 from streaming_evaluation.pipeline import compute_baseline, create, evaluate
 from streaming_evaluation.targets import TARGETS, UnknownTarget, target_for
-from streaming_evaluation.targets.ocdfg import offline_liss_ocdfg
-from streaming_evaluation.targets.totem import offline_totem
 
-EXACT = ["liss_ocdfg", "liss_totem", "ocpt"]
+ORACLES = {"liss_ocdfg": offline_liss_ocdfg, "liss_totem": offline_totem, "ocpt": offline_ocpt}
+"""The offline miners that the unbounded runs must equal; the OCPN differs from its offline model by
+design (see `oracles/ocpn.py`)."""
+EXACT = list(ORACLES)
 
 
 def without_footprints(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -30,7 +34,10 @@ def without_footprints(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def structural(key: str, stream: list[StreamItem] | tuple[StreamItem, ...]) -> dict[str, float]:
-    measures = compute_baseline(stream, AlgorithmSpec(key=key)).unbounded.measures
+    """The structural scores of the unbounded run against the offline miner."""
+    spec, target = AlgorithmSpec(key=key), target_for(key)
+    unbounded = create(spec)
+    measures, _ = evaluate(unbounded, stream, target, ORACLES[key](stream, unbounded.params))
     return {name: value for name, value in measures.items() if name.startswith(("precision.", "recall."))}
 
 
@@ -39,6 +46,11 @@ def structural(key: str, stream: list[StreamItem] | tuple[StreamItem, ...]) -> d
 def test_the_unbounded_run_equals_offline(key: str, seed: int, monkeypatch: pytest.MonkeyPatch) -> None:
     without_footprints(monkeypatch)
     assert set(structural(key, random_stream(seed)).values()) == {1.0}
+
+
+def test_the_unbounded_totem_equals_offline_on_its_edge_cases() -> None:
+    # An object under two qualifiers, and a related object that occurs in no event.
+    assert set(structural("liss_totem", totem_edge_cases()).values()) == {1.0}
 
 
 @pytest.mark.skipif(not LOG_PATH.exists(), reason="the container-logistics log is missing")
@@ -56,11 +68,22 @@ def test_evictions_are_measured(monkeypatch: pytest.MonkeyPatch) -> None:
     lru = HeuristicConfig(name="lru")
     buffers = {name: BufferConfig(capacity=100, heuristic=lru) for name in ("arc", "start", "end", "rel", "div")}
     buffers["obj"] = BufferConfig(capacity=4, heuristic=lru)
-    measures, peaks = evaluate(create(spec, buffers), stream, target, target.offline(stream, create(spec).params))
+    reference = compute_baseline(stream, spec).reference
+    measures, peaks = evaluate(create(spec, buffers), stream, target, reference)
     # Example "Bounded Run": o2 is evicted prematurely, which adds the false start activity pay.
     assert measures["evictions.obj"] == 3 and measures["premature.obj"] == 1
     assert measures["precision.starts"] == 0.5 and measures["recall.starts"] == 1
     assert peaks["obj"] == 4
+
+
+@pytest.mark.parametrize("key", ["liss_ocdfg", "liss_ocpn", "liss_totem", "ocpt"])
+def test_the_unbounded_run_is_the_reference(key: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    without_footprints(monkeypatch)
+    base = compute_baseline(random_stream(0), AlgorithmSpec(key=key))
+    scores = {
+        m: v for m, v in base.unbounded.measures.items() if m.startswith(("precision.", "recall.", "structural."))
+    }
+    assert set(scores.values()) == {1.0}
 
 
 def test_the_offline_ocdfg_of_the_running_example() -> None:

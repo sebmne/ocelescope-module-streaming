@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from ocelescope_module_streaming.models import OCPT, OCPTNode
-from ocelescope_module_streaming.offline_algorithms.df2 import offline_ocpt
+from oracles.ocpt import offline_ocpt
 from support import running_example
 
 from streaming_evaluation.footprint import Footprint, FootprintError, compare_footprints, footprint_tool, to_rust4pm
@@ -36,7 +36,7 @@ def test_trees_are_converted_for_rust4pm() -> None:
 
 @needs_tool
 def test_equal_trees_have_perfect_scores() -> None:
-    ocpt = offline_ocpt(running_example())
+    ocpt = offline_ocpt(running_example()).tree
     assert compare_footprints(ocpt, ocpt) == Footprint(1, 1, 1, 1)
 
 

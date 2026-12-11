@@ -17,13 +17,10 @@ The code follows the buffer-based framework of the paper (`paper/framework.tex`)
     et al. (BPMW 2026), and its variant `A_df'` (`directly_follows_prime.py`)
   - `liss_ocdfg.py`, `liss_ocpn.py`, `liss_totem.py` — the OC-DFG, OCPN and TOTeM of Liss et al. (SMA4PM 2025)
   - `ocpt.py` — `A_ocpt`, the OCPT discovery of Mühlmeyer et al. (BPMW 2026), adapted to fixed buffers
-  - `helpers/` — code that several algorithms share, e.g. the buffer synchronization of Liss et al.; no algorithms
-- `inductive_miner.py` — PM4Py's inductive miner on directly-follows graphs, for the OCPN and the DF² miner
-- `offline_algorithms/` — the offline algorithms, as references for the streaming ones
-  - `df2/` — the DF² miner, the reference for `A_ocpt`: DF² graphs and activity-type relations, how the miner
-    finds them in a log, and the step from them to an OCPT, which `A_ocpt` shares, with an exchangeable
-    inductive miner (by default PM4Py's)
-- `models/` — the OC-DFG, OCPN, TOTeM and OCPT resources the algorithms emit
+  - `helpers/` — code that several algorithms share, e.g. the buffer synchronization of Liss et al. and PM4Py's
+    inductive miner on directly-follows graphs (for the OCPN and `A_ocpt`); no algorithms
+- `models/` — the OC-DFG, OCPN, TOTeM and OCPT resources the algorithms emit, and how each is built from what an
+  algorithm derives (e.g. an OCPT from a mined DF² graph and the activity-type relations)
 - `api/` — catalog and live replays on background threads
 - `module.py` — module class `Streaming` (key `streaming`)
 
@@ -34,12 +31,12 @@ Run the checks with `pnpm run check:backend` from the repository root.
 
 ## Evaluation
 
-The comparison with the offline miners lives in the evaluation pipeline at `evaluation/` in the
-repository root (`pnpm run evaluate`).
+The offline miners and the comparison with them live in the evaluation pipeline at `evaluation/` in the
+repository root (`pnpm run evaluate`); this module contains no offline algorithms.
 
 `A_ocpt` and the offline miner both use the first and last activities of all objects as start and end activities,
 as in the implementation of Mühlmeyer et al. (BPMW 2026), so that they can be compared. This differs from the
-definition of ICPM 2024, see `offline_algorithms/df2/miner.py`.
+definition of ICPM 2024, see `evaluation/src/streaming_evaluation/targets/ocpt.py`.
 
 ## Updating from the template
 

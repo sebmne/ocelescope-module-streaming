@@ -1,15 +1,16 @@
 # Evaluation of the streaming algorithms
 
 The pipeline behind the evaluation section of the paper (`paper/evaluation.tex`). It compares the
-streaming algorithms of `ocelescope-module-streaming` with offline miners under a memory budget.
+streaming algorithms of `ocelescope-module-streaming` under a memory budget with their unbounded runs.
 
 ## What it does
 
 A **workpiece** (S, A, H) is a stream S (a log of the catalog `data/event_logs.json`), a streaming
 algorithm A and a heuristic H that serves all buffers of A. For every workpiece:
 
-1. **Unbounded run.** A runs on S without evictions, which gives the peak of every buffer. Its
-   model is compared with the offline model, which shows what the algorithm gets wrong by design.
+1. **Unbounded run.** A runs on S without evictions, which gives the peak of every buffer and the
+   reference: its model. Comparing with the unbounded run instead of an offline miner isolates the
+   effect of the memory budget; what an algorithm gets wrong by design is not part of the scores.
 2. **Memory needed by H.** The need of a buffer is the memory it takes to hold its peak: the
    capacity plus the private buffers of H (FIFO, LRU, LFU and LFU-DA keep one of the same capacity,
    random replacement none, the lifecycle heuristic one plus a histogram of all η pairs). Their sum
@@ -19,8 +20,8 @@ algorithm A and a heuristic H that serves all buffers of A. For every workpiece:
    by water-filling: every buffer gets M_b = min(need_b, λ), with the highest level λ at which the
    budgets add up to at most M. Small buffers thus get their peaks first, and the large ones share
    the rest equally. The capacity of a buffer is the largest whose memory fits into M_b. A runs on
-   S, and its final model is compared with the offline model. At f = 1 nothing is evicted, for
-   every heuristic.
+   S, and its final model is compared with that of the unbounded run. At f = 1 nothing is evicted,
+   for every heuristic, so every score is 1.
 4. **Timed runs.** Every budgeted run is repeated without monitors, and upd is timed for every
    event (object changes are processed, not timed). The times are kept as a histogram per run, in
    bins about 4.7 % wide.
@@ -75,13 +76,12 @@ The output goes to `evaluation/results/<experiment>/`:
   fraction), the number of `events` in each histogram `bin` (bin i holds the times t in ns with
   ⌊50 · log10 t⌋ = i)
 
-New logs are added to `data/event_logs.json` and named in the `logs` of an experiment. The
-experiments of the paper list their logs, so that a new log never joins them unnoticed.
+New logs are added to `data/event_logs.json`. The experiments of the paper name no `logs`, so they
+run on every log of the catalog.
 
-The BPI Challenge 2017 and 2019 logs run in an experiment of their own,
-`experiments/budget_sweep_bpic.toml`. A process keeps the stream of its workpiece, which takes up to
-10 GB for these logs, so the experiment sets `workers = 1`. `--workers` overrides the setting of an
-experiment; without either, every core runs a process.
+A process keeps the stream of its workpiece. For logs whose streams do not fit into memory once
+per process, an experiment can set `workers`. `--workers` overrides the setting of an experiment;
+without either, every core runs a process.
 
 The processing times are only comparable if every process runs on an equally fast core. On a CPU
 with performance and efficiency cores (e.g. Apple silicon), set `--workers` to the number of
@@ -89,15 +89,16 @@ performance cores (`sysctl -n hw.perflevel0.physicalcpu` on macOS).
 
 ## Measures
 
-| Model | Offline miner | Measures |
-|---|---|---|
-| OCPT (`ocpt`) | DF² miner | footprint F1 of control flow and multiplicity; structural F1 of the DF² graph (edges, starts, ends) and relations (rel, con, div, def) |
-| OC-DFG (`liss_ocdfg`) | model definition of Liss et al. on all events | structural F1 of arcs, starts, ends |
-| OCPN (`liss_ocpn`) | Ocelescope's OCPN miner (van der Aalst and Berti) with the settings of Liss et al. | structural F1 of pairs (ot, a, b) joined by places of type ot and silent transitions, and variable arcs (ot, a) |
-| TOTeM (`liss_totem`) | definitions of Liss et al. on the whole stream | structural F1 of types, edges, and edges labelled with temporal relation, log and event cardinality |
+| Model | Measures |
+|---|---|
+| OCPT (`ocpt`) | footprint F1 of control flow and multiplicity; structural F1 of the DF² graph (edges, starts, ends) and relations (rel, con, div, def) |
+| OC-DFG (`liss_ocdfg`) | structural F1 of arcs, starts, ends |
+| OCPN (`liss_ocpn`) | structural F1 of pairs (ot, a, b) joined by places of type ot and silent transitions, and variable arcs (ot, a) |
+| TOTeM (`liss_totem`) | structural F1 of types, edges, and edges labelled with temporal relation, log and event cardinality |
 
-The unbounded OCPN differs from the offline one by design (see `targets/ocpn.py`), so its baseline
-is below 1; the report's unbounded table shows by how much.
+The offline miners (`tests/oracles/`) are test oracles: the tests check that the unbounded OC-DFG,
+TOTeM and OCPT equal them. The unbounded OCPN differs from the OCPN of van der Aalst and Berti by
+design (see `tests/oracles/ocpn.py`).
 
 Structural precision and recall are the means over the components (Löseke 2025), and F1 is their
 harmonic mean. Each run also records the evictions and premature evictions of every buffer.
@@ -131,8 +132,8 @@ recall = runs.filter(pl.col("run") == "budgeted", pl.col("measure") == "structur
   its buffers, so the budget needs nothing else. If one of its private buffers has a capacity of
   its own, add a rule with `budget.register_budget_rule`.
 - **A new algorithm:** register it in the framework (`register_algorithm`) and register a `Target`
-  for its key in `streaming_evaluation/targets/`: what to observe after a run, the offline miner,
-  and the comparison. Algorithms with the same kind of model can share a target.
+  for its key in `streaming_evaluation/targets/`: what to observe after a run and the comparison.
+  An offline miner in `tests/oracles/` checks its unbounded run. Algorithms with the same kind of model can share a target.
 
 ## Layout
 
@@ -141,7 +142,7 @@ src/streaming_evaluation/
   config.py     experiments as TOML files
   logs.py       log catalog and replayed streams
   budget.py     memory, M_100 and the allocation of a budget
-  targets/      per algorithm: observation, offline miner, comparison
+  targets/      per algorithm: observation and comparison
   footprint.py  footprint scores of OCPTs (rust4pm, through tools/footprint)
   scores.py     structural precision, recall and F1
   pipeline.py   the sweep of one workpiece

@@ -1,12 +1,10 @@
 """The registry of evaluation targets."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Generic, TypeVar
 
 from ocelescope_module_streaming.framework import StreamingAlgorithm
-from ocelescope_module_streaming.stream import StreamItem
-from pydantic import BaseModel
 
 from streaming_evaluation.scores import Measures
 
@@ -20,16 +18,12 @@ class Target(Generic[O]):
     Attributes:
         name: The kind of model, e.g. "OC-DFG".
         observe: What a finished run is compared by, taken from the algorithm after the run.
-        offline: The same, from an offline miner, given the whole stream and the parameters of the
-            algorithm. It must not share code with the streaming algorithm beyond the definition of
-            the model.
-        compare: The measures of an observation of a run against the offline observation.
+        compare: The measures of an observation of a budgeted run against that of the unbounded run.
         headline: The measures the report plots, most important first.
     """
 
     name: str
     observe: Callable[[StreamingAlgorithm[Any]], O]
-    offline: Callable[[Sequence[StreamItem], BaseModel], O]
     compare: Callable[[O, O], Measures]
     headline: tuple[str, ...] = ("structural.f1",)
 

@@ -5,8 +5,8 @@ from pm4py import discover_process_tree_inductive
 from pm4py.objects.dfg.obj import DFG
 from pm4py.objects.process_tree.obj import ProcessTree
 
-from ocelescope_module_streaming.models import OCPTNode
-from ocelescope_module_streaming.offline_algorithms.df2 import DF2Graph, Relations, build_ocpt, mine
+from ocelescope_module_streaming.algorithms.helpers.inductive_miner import mine
+from ocelescope_module_streaming.models import DF2Graph, OCPTNode, Relations, build_ocpt
 
 
 def graph(edges: list[tuple[str, str]], starts: str, ends: str, activities: str = "") -> DF2Graph:
@@ -108,13 +108,12 @@ def test_leaves_are_annotated_with_all_related_types() -> None:
         deficient=frozenset({("pay", "order")}),
     )
     given = DF2Graph(frozenset({"place", "pay"}), frozenset({("place", "pay")}), frozenset({"place"}), frozenset())
-    place, pay = build_ocpt(given, relations).root.leaves()
+    place, pay = build_ocpt(mine(given), relations).root.leaves()
     # "order" is related to place without any further property.
     assert (place.rel, place.con, place.div) == (["customer", "item", "order"], ["item"], ["customer"])
     assert (pay.rel, pay.deficient, pay.div) == (["order"], ["order"], [])
 
 
-def test_the_miner_can_be_exchanged() -> None:
+def test_any_mined_tree_can_be_annotated() -> None:
     nothing = Relations(frozenset(), frozenset(), frozenset(), frozenset())
-    ocpt = build_ocpt(graph([("a", "b")], "a", "b"), nothing, miner=lambda _: OCPTNode(kind="tau"))
-    assert ocpt.root.notation() == "τ"
+    assert build_ocpt(OCPTNode(kind="tau"), nothing).root.notation() == "τ"

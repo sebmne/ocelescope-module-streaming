@@ -1,7 +1,8 @@
-"""The offline DF² miner (van Detten et al., ICPM 2024), with the starts and ends of Mühlmeyer et al. (BPMW 2026).
+"""The offline DF² miner, a test oracle for A_ocpt.
 
-It reads all events of a finite stream at once and evaluates the definitions on them directly. It
-shares no code with the streaming algorithms except the mining step.
+It is the DF² miner (van Detten et al., ICPM 2024), with the starts and ends of
+Mühlmeyer et al. (BPMW 2026). It reads all events of a finite stream at once and evaluates the
+definitions on them directly; it shares only the mining step (`mine` and `build_ocpt`) with A_ocpt.
 
     edge (a, b)  b directly follows a for some object whose type does not diverge for both a and b
     start a      a is the first activity of some object
@@ -14,24 +15,26 @@ type diverges for both activities. The streaming state of Mühlmeyer et al. does
 determine the end activities of that definition, even if nothing is evicted.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
-from ocelescope_module_streaming.models import OCPT
-from ocelescope_module_streaming.offline_algorithms.df2.graph import ActivityType, DF2Graph, Relations
-from ocelescope_module_streaming.offline_algorithms.df2.inductive_miner import mine
-from ocelescope_module_streaming.offline_algorithms.df2.tree import Miner, build_ocpt
+from ocelescope_module_streaming.algorithms.helpers.inductive_miner import mine
+from ocelescope_module_streaming.models import ActivityType, DF2Graph, Relations, build_ocpt
 from ocelescope_module_streaming.stream import Event, StreamItem, tobj
+from pydantic import BaseModel
+
+from streaming_evaluation.targets.ocpt import OCPTObservation
+
+
+def offline_ocpt(stream: Sequence[StreamItem], _params: BaseModel | None = None) -> OCPTObservation:
+    graph, relations = offline_df2(stream)
+    return OCPTObservation(graph, relations, build_ocpt(mine(graph), relations))
+
 
 Objects = frozenset[tuple[str, str]]
 """A set of objects, as pairs (object, object type)."""
 
 Log = list[tuple[str, Objects]]
 """The activity and the objects of each event."""
-
-
-def offline_ocpt(stream: Iterable[StreamItem], miner: Miner = mine) -> OCPT:
-    """The object-centric process tree of a finite stream."""
-    return build_ocpt(*offline_df2(stream), miner)
 
 
 def offline_df2(stream: Iterable[StreamItem]) -> tuple[DF2Graph, Relations]:

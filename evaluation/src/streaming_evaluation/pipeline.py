@@ -1,10 +1,11 @@
 """The budget sweep of one workpiece (S, A, H): a stream, an algorithm and a heuristic.
 
-1. The unbounded run of A on S gives the peak of every buffer. Its model is also compared with the
-   offline model, which shows the error the algorithm makes by design, independent of evictions.
+1. The unbounded run of A on S gives the peak of every buffer and the reference: its observation.
+   Every budgeted run is compared with it, so a loss of quality is caused by evictions alone, and
+   at the full budget, where nothing is evicted, the scores are 1.
 2. For every budget fraction f (and every seed of a randomized heuristic), the budget f * M_H, a
    fraction of the memory M_H that H needs to hold every peak, is allocated to the buffers
-   (`budget.allocate`), A runs on S, and its observation is compared with the offline one.
+   (`budget.allocate`), A runs on S, and its observation is compared with the reference.
 3. The same run is repeated without monitors, timing every event (`timed_run`), so that the
    bookkeeping of the monitor does not count towards the processing time.
 
@@ -61,7 +62,7 @@ class RunResult:
         reference_memory: M_H for a budgeted run; the sum of the peaks for the unbounded run, which
             has no heuristic.
         capacities: The capacity of every buffer; empty for the unbounded run.
-        measures: The comparison with the offline model and the counts of every buffer.
+        measures: The comparison with the unbounded run and the counts of every buffer.
         seconds: The duration of the run and the comparison.
         coalition: The bounded buffers of a run of the loss game (`shapley`); None otherwise.
         kind: The kind of run if it is neither "unbounded" nor "budgeted", e.g. "coalition".
@@ -97,11 +98,11 @@ class RunResult:
 
 @dataclass(frozen=True, slots=True)
 class Baseline:
-    """What the unbounded run of A on S and the offline miner yield.
+    """What the unbounded run of A on S yields.
 
     Attributes:
         peaks: The peak of every buffer of A.
-        reference: The offline observation.
+        reference: The observation of the unbounded run, which all budgeted runs are compared with.
         facts: What budget rules need to know about S.
         unbounded: The result of the unbounded run.
     """
@@ -150,8 +151,11 @@ def compute_baseline(stream: Sequence[StreamItem], algorithm: AlgorithmSpec) -> 
     target = target_for(algorithm.key)
     started = time.perf_counter()
     unbounded = create(algorithm)
-    reference = target.offline(stream, unbounded.params)
-    measures, peaks = evaluate(unbounded, stream, target, reference)
+    monitor = BufferMonitor(unbounded)
+    Run(unbounded).feed(stream)
+    reference = target.observe(unbounded)
+    peaks = {name: monitor.stats[name].peak for name in unbounded.buffers}
+    measures = target.compare(reference, reference)
     measures |= {f"peak.{name}": peak for name, peak in peaks.items()}
     result = RunResult(None, None, None, sum(peaks.values()), {}, measures, time.perf_counter() - started)
     return Baseline(peaks, reference, StreamFacts.of(stream), result)

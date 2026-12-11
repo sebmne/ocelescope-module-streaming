@@ -1,10 +1,9 @@
 import time
-from collections.abc import Iterable
 
 import pytest
 from ocelescope import OCEL
 from ocelescope.resource.default.petri_net import ArcType
-from support import EXAMPLE_KEY_ORDER, ITEM, LOG_PATH, ORDER, random_stream, running_example
+from support import EXAMPLE_KEY_ORDER, ITEM, LOG_PATH, ORDER, random_stream, running_example, totem_edge_cases
 
 from ocelescope_module_streaming.algorithms import (
     DirectlyFollows,
@@ -25,21 +24,16 @@ from ocelescope_module_streaming.framework import (
     run,
 )
 from ocelescope_module_streaming.models import OCPetriNet, Totem, ocdfg_elements
-from ocelescope_module_streaming.stream import Event, O2OUpdate, StreamItem, event, tobj
+from ocelescope_module_streaming.stream import O2OUpdate, StreamItem, event
 from ocelescope_module_streaming.stream.ocel import ocel_stream
 
 
-def offline_df(stream: Iterable[StreamItem]) -> dict[str, set[tuple[str, ...]]]:
-    """disc(S) of the paper (Definition "Offline Directly-Follows Model")."""
-    traces: dict[tuple[str, str], list[str]] = {}
-    for item in stream:
-        if isinstance(item.x, Event):
-            for o in tobj(item):
-                traces.setdefault((o.id, o.type), []).append(item.x.activity)
+def running_example_df() -> dict[str, set[tuple[str, ...]]]:
+    """The directly-follows model of S_ex: the arcs, first and last activities of its objects."""
     return {
-        "arcs": {(a, b, ot) for (_, ot), t in traces.items() for a, b in zip(t, t[1:], strict=False)},
-        "starts": {(ot, t[0]) for (_, ot), t in traces.items()},
-        "ends": {(ot, t[-1]) for (_, ot), t in traces.items()},
+        "arcs": {("place", "pay", ORDER), ("pay", "ship", ORDER), ("place", "pick", ITEM), ("pick", "ship", ITEM)},
+        "starts": {(ORDER, "place"), (ITEM, "place")},
+        "ends": {(ORDER, "ship"), (ORDER, "place"), (ITEM, "ship"), (ITEM, "place")},
     }
 
 
@@ -55,9 +49,9 @@ def test_algorithms_are_registered() -> None:
 # A_df
 
 
-def test_unbounded_df_run_yields_the_offline_model() -> None:
+def test_unbounded_df_run_yields_the_model_of_the_example() -> None:
     model = run(DirectlyFollows(unbounded=True), running_example())
-    assert ocdfg_elements(model) == offline_df(running_example())
+    assert ocdfg_elements(model) == running_example_df()
 
 
 def test_df_bounded_run_of_the_paper() -> None:
@@ -65,7 +59,7 @@ def test_df_bounded_run_of_the_paper() -> None:
     buffers = {"obj": lru(4), "arc": lru(10), "start": lru(10), "end": lru(10)}
     algorithm = DirectlyFollows(buffers, key_order=EXAMPLE_KEY_ORDER)
     model = run(algorithm, running_example())
-    expected = offline_df(running_example())
+    expected = running_example_df()
     expected["starts"].add((ORDER, "pay"))  # the false start activity of o2
     assert ocdfg_elements(model) == expected
 
@@ -96,11 +90,11 @@ def test_liss_arc_rows_of_the_first_event() -> None:
     ]
 
 
-def test_unbounded_liss_ocdfg_has_the_offline_arcs_and_starts() -> None:
+def test_unbounded_liss_ocdfg_has_the_arcs_and_starts_of_the_example() -> None:
     model = ocdfg_elements(run(LissOCDFG(unbounded=True), running_example()))
-    offline = offline_df(running_example())
-    assert model["arcs"] == offline["arcs"]
-    assert model["starts"] == offline["starts"]
+    expected = running_example_df()
+    assert model["arcs"] == expected["arcs"]
+    assert model["starts"] == expected["starts"]
     assert model["ends"] == {(ORDER, "ship"), (ITEM, "ship")}
 
 
@@ -314,6 +308,21 @@ def test_tau_relaxes_the_relations() -> None:
     relaxed = edges_of(run(LissTotem(params={"tau": 0.6}, unbounded=True), stream))
     assert strict[(ORDER, ITEM)][1] == "1..*"
     assert relaxed[(ORDER, ITEM)][1] == "1"
+
+
+def test_totem_counts_an_object_once_per_relation() -> None:
+    # As in Löseke's implementation, e1 counts twice, so the event has several employees.
+    edges = edges_of(run(LissTotem(unbounded=True), totem_edge_cases()))
+    assert edges[(ORDER, "employee")][2] == "0..*"
+    assert edges[("employee", ORDER)][2] == "1"
+
+
+def test_totem_pairs_without_lifespans_only_satisfy_parallel() -> None:
+    # i1 lies within o1, but i2 occurs in no event, so during holds for half of the pairs only.
+    edges = edges_of(run(LissTotem(unbounded=True), totem_edge_cases()))
+    assert edges[(ITEM, ORDER)][0] == "parallel"
+    relaxed = edges_of(run(LissTotem(params={"tau": 0.5}, unbounded=True), totem_edge_cases()))
+    assert relaxed[(ITEM, ORDER)][0] == "during"
 
 
 # Replays of the bundled log

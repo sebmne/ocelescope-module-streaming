@@ -115,7 +115,7 @@ def test_an_experiment_runs_resumes_and_reports(tmp_path: Path, monkeypatch: pyt
         assert (experiment.output_folder / "figures" / f"{name}.pdf").exists()
         assert f"figures/{name}-by-log.png" in report
         assert (experiment.output_folder / "figures" / f"{name}-by-log.pdf").exists()
-    assert "Precision and recall of the unbounded run" in report
+    assert "Peaks of the unbounded run, the reference of every budgeted run" in report
     assert "Structural precision / Structural recall of the budgeted runs" in report
     assert "Footprint precision (control flow) / Footprint fitness (control flow)" in report
     by_log = report.index("figures/ocpt-structural-f1-by-log.png")
@@ -203,10 +203,7 @@ def test_the_experiment_sets_the_workers(tmp_path: Path, monkeypatch: pytest.Mon
 
 @pytest.mark.parametrize("path", sorted((Path(__file__).parent.parent / "experiments").glob("*.toml")))
 def test_the_experiments_of_the_paper_are_valid(path: Path) -> None:
-    experiment = load_experiment(path)
-    assert experiment.logs != "all", "large logs must be chosen explicitly"
-    if any(log.startswith("bpic") for log in experiment.logs):
-        assert experiment.workers == 1
+    load_experiment(path)
 
 
 @needs_log

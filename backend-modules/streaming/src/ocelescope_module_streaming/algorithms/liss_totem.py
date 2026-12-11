@@ -9,7 +9,9 @@ Events update the lifespans of their objects: a new object gets its timestamp as
 a buffered one only a new last. Events and O2O updates insert one log-cardinality row per pair of
 their objects of different types. Events insert one event-cardinality row per directed pair of
 their object types, holding the cardinalities the event allows: {1..*, 0..*} if it has several
-objects of the target type, {1, 0..1, 1..*, 0..*} if it has one. An event with a single object type
+relations to objects of the target type, {1, 0..1, 1..*, 0..*} if it has one. As in the
+implementation of Löseke, relations are counted, not objects: an object related to the event under
+two qualifiers counts twice. An event with a single object type
 inserts one row (ot, None) with {0, 0..1, 0..*}, so that events without any other type count
 towards the cardinality 0, which the event cardinality of Liss et al. requires.
 
@@ -22,7 +24,8 @@ The model, for each pair (a, b) of connected types (types related by a row), wit
     log cardinality     the most precise cardinality that holds for at least tau of the buffered
                         objects of type a, counting their buffered partners of type b;
     temporal relation   the most precise relation that holds for at least tau of the buffered
-                        object pairs whose lifespans are buffered; parallel always holds.
+                        object pairs; a pair whose lifespans are not both buffered satisfies only
+                        parallel, as in the implementation of Löseke; parallel always holds.
 
 Rows have fresh keys (position, index), so full row buffers forget old behaviour.
 
@@ -184,7 +187,9 @@ class LissTotem(StreamingAlgorithm[Totem]):
             self._ins("log_cardinality", (position, index), LogCardinalityRow((ta, tb), (oa, ob)))
             index += 1
         if isinstance(item.x, Event):
-            self._insert_event_cardinalities(position, [o.type for o in typed])
+            # One type per relation, as in the implementation of Löseke: an object related to the event
+            # under several qualifiers counts once per relation.
+            self._insert_event_cardinalities(position, [r.type for r in item.x.relations])
         if self.coupling is not None:
             self.coupling.sync()
 
@@ -263,16 +268,16 @@ def build_totem(
             n = len(pair_partners.get(obj, ()))
             for cardinality in ("0..1", "0..*") if n == 0 else LOG_CARDINALITIES if n == 1 else MANY:
                 lc[cardinality] = lc.get(cardinality, 0) + 1
-        # Temporal relation: over the related object pairs with buffered lifespans.
+        # Temporal relation: over all related object pairs; a pair without both lifespans buffered
+        # satisfies only parallel.
         tr: dict[str, int] = {}
         pairs = 0
         for obj, others in pair_partners.items():
             for other in others:
-                first, second = lifespans.get(obj), lifespans.get(other)
-                if first is None or second is None:
-                    continue
                 pairs += 1
-                for relation in temporal_relations(first, second):
+                first, second = lifespans.get(obj), lifespans.get(other)
+                relations = ["parallel"] if first is None or second is None else temporal_relations(first, second)
+                for relation in relations:
                     tr[relation] = tr.get(relation, 0) + 1
         temporal = most_precise(tr, pairs, TEMPORAL_RELATIONS) if pairs else "parallel"
         edges.append(

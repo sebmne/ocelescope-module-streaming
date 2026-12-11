@@ -1,4 +1,4 @@
-"""Structural scores: precision and recall of the components of a model, with the offline model as
+"""Structural scores: precision and recall of the components of a model, with a reference model as
 ground truth (Löseke 2025, Section 6.1).
 
 A model is split into components, e.g. the arcs, start and end activities of an OC-DFG. Each

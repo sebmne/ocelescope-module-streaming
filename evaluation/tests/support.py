@@ -3,7 +3,7 @@
 import random
 from pathlib import Path
 
-from ocelescope_module_streaming.stream import StreamItem, event
+from ocelescope_module_streaming.stream import Event, O2OUpdate, Relation, StreamItem, event
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "data" / "event_logs.json"
@@ -42,3 +42,18 @@ def random_stream(seed: int, length: int = 60, objects: int = 12) -> list[Stream
         window = pool[low : low + 6]
         stream.append(event(rng.choice("abcd"), rng.sample(window, rng.randint(1, min(4, len(window)))), position))
     return stream
+
+
+def totem_edge_cases() -> list[StreamItem]:
+    """e1 ships o1 as both shipper and forwarder; i2 is related to o1 by an O2O update only."""
+    employee = "employee"
+    ship = Event(
+        "ship",
+        (Relation("o1", ORDER), Relation("e1", employee, "shipper"), Relation("e1", employee, "forwarder")),
+    )
+    return [
+        event("place", [("o1", ORDER), ("i1", ITEM)], 1),
+        StreamItem(ship, 2),
+        StreamItem(O2OUpdate("o1", ORDER, "contains", "i2", ITEM), 3),
+        event("pay", [("o1", ORDER)], 4),
+    ]

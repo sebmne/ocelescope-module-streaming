@@ -49,8 +49,7 @@ def make_report(frame: pd.DataFrame, folder: Path) -> Path:
         key = str(rows["algorithm_key"].iloc[0])
         headline = [m for m in target_for(key).headline if m in set(rows["measure"])]
         lines += [f"## {algorithm} ({rows['model'].iloc[0]})", ""]
-        lines += _unbounded(rows, headline)
-        lines += _unbounded_precision_recall(rows, headline)
+        lines += _unbounded(rows)
         if (rows["run"] == "shapley").any():
             lines += _beeswarm(rows, str(algorithm), styles, folder)
             lines += _mean_interactions(rows)
@@ -166,8 +165,8 @@ def _overview(frame: pd.DataFrame) -> list[str]:
     ]
 
 
-def _unbounded(rows: pd.DataFrame, headline: list[str]) -> list[str]:
-    """The unbounded run against the offline model: the error of the algorithm by design."""
+def _unbounded(rows: pd.DataFrame) -> list[str]:
+    """The peaks of the unbounded run, the reference of every budgeted run."""
     unbounded = rows[rows["run"] == "unbounded"].drop_duplicates(["log", "measure"])
     if unbounded.empty:
         return []
@@ -177,17 +176,9 @@ def _unbounded(rows: pd.DataFrame, headline: list[str]) -> list[str]:
     }
     memory = {str(log): int(m) for log, m in zip(unbounded["log"], unbounded["reference_memory"], strict=True)}
     peaks = sorted({measure for _, measure in values if measure.startswith("peak.")})
-    header = ["Log", "Σ peaks", *(label(m) for m in headline), *(f"peak {m.removeprefix('peak.')}" for m in peaks)]
-    body = [
-        [
-            log,
-            str(memory[log]),
-            *(_number(values.get((log, m), float("nan"))) for m in headline),
-            *(f"{values.get((log, m), 0):.0f}" for m in peaks),
-        ]
-        for log in sorted(memory)
-    ]
-    return ["Unbounded run against the offline model:", "", *_table(header, body), ""]
+    header = ["Log", "Σ peaks", *(f"peak {m.removeprefix('peak.')}" for m in peaks)]
+    body = [[log, str(memory[log]), *(f"{values.get((log, m), 0):.0f}" for m in peaks)] for log in sorted(memory)]
+    return ["Peaks of the unbounded run, the reference of every budgeted run:", "", *_table(header, body), ""]
 
 
 def precision_recall(measure: str) -> tuple[str, str] | None:
@@ -196,22 +187,6 @@ def precision_recall(measure: str) -> tuple[str, str] | None:
     if prefix == measure or prefix not in RECALL:
         return None
     return f"{prefix}.precision", f"{prefix}.{RECALL[prefix]}"
-
-
-def _unbounded_precision_recall(rows: pd.DataFrame, headline: list[str]) -> list[str]:
-    """Precision and recall of the unbounded run against the offline model, as Liss et al. and
-    Löseke report them."""
-    unbounded = rows[rows["run"] == "unbounded"].drop_duplicates(["log", "measure"])
-    pairs = [pair for m in headline if (pair := precision_recall(m)) is not None]
-    if unbounded.empty or not pairs:
-        return []
-    values = unbounded.set_index(["log", "measure"])["value"]
-    header = ["Log", *(label(m) for pair in pairs for m in pair)]
-    body = [
-        [str(log), *(_number(values.get((log, m), float("nan"))) for pair in pairs for m in pair)]
-        for log in sorted(pd.unique(unbounded["log"]))
-    ]
-    return ["Precision and recall of the unbounded run against the offline model:", "", *_table(header, body), ""]
 
 
 def _precision_recall(rows: pd.DataFrame, measure: str) -> list[str]:

@@ -1,10 +1,11 @@
 from itertools import pairwise, product
 
 import pytest
-from support import ITEM, ORDER, random_stream, running_example
-
-from ocelescope_module_streaming.offline_algorithms.df2 import DF2Graph, Relations, mine, offline_df2, offline_ocpt
+from ocelescope_module_streaming.algorithms.helpers.inductive_miner import mine
+from ocelescope_module_streaming.models import DF2Graph, Relations
 from ocelescope_module_streaming.stream import Event, O2OUpdate, StreamItem, event, tobj
+from oracles.ocpt import offline_df2, offline_ocpt
+from support import ITEM, ORDER, random_stream, running_example
 
 DOCTOR, PATIENT = "doctor", "patient"
 
@@ -170,7 +171,7 @@ def test_the_graph_agrees_with_its_definition(seed: int) -> None:
 
 
 def test_ocpt_of_the_running_example() -> None:
-    ocpt = offline_ocpt(running_example())
+    ocpt = offline_ocpt(running_example()).tree
     leaves = {leaf.activity: leaf for leaf in ocpt.root.leaves() if leaf.activity}
     assert set(leaves) == {"place", "pick", "pay", "ship"}
     assert leaves["place"].rel == [ITEM, ORDER]
@@ -184,4 +185,4 @@ def test_items_other_than_events_are_ignored() -> None:
 
 
 def test_the_empty_log() -> None:
-    assert offline_ocpt([]).root.notation() == "τ"
+    assert offline_ocpt([]).tree.root.notation() == "τ"
