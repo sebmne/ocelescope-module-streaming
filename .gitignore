@@ -1,7 +1,6 @@
 paper/
 data/event_logs/age_of_empires*
-data/event_logs/bpic17*
-data/event_logs/bpic19*
+data/event_logs/angular*
 
 # Python
 .venv/

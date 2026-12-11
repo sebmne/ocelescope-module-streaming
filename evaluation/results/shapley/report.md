@@ -1,6 +1,6 @@
 # Evaluation: shapley
 
-Generated 2026-12-08 09:52 UTC from commit(s) b3334f5.
+Generated 2026-12-10 18:07 UTC from commit(s) b3334f5.
 
 - Logs: container-logistics, order-management, procure-to-pay
 - Heuristics: FIFO, LRU, LFU, LFU-DA, Random, Lifecycle
@@ -10,21 +10,13 @@ In the loss game at the level f, every bounded stream-sized buffer keeps max(1, 
 
 ## A_ocpt (OCPT)
 
-Unbounded run against the offline model:
+Peaks of the unbounded run, the reference of every budgeted run:
 
-| Log | M_100 | Footprint F1 (control flow) | Footprint F1 (multiplicity) | Structural F1 | peak arc | peak div | peak end | peak obj | peak rel | peak start |
-|---|---|---|---|---|---|---|---|---|---|---|
-| container-logistics | 50802 | 1.000 | 1.000 | 1.000 | 45 | 36811 | 28 | 13882 | 29 | 7 |
-| order-management | 41981 | 1.000 | 1.000 | 1.000 | 225 | 30829 | 39 | 10840 | 40 | 8 |
-| procure-to-pay | 24696 | 1.000 | 1.000 | 1.000 | 34 | 15556 | 22 | 9054 | 22 | 8 |
-
-Precision and recall of the unbounded run against the offline model:
-
-| Log | Footprint precision (control flow) | Footprint fitness (control flow) | Footprint precision (multiplicity) | Footprint fitness (multiplicity) | Structural precision | Structural recall |
-|---|---|---|---|---|---|---|
-| container-logistics | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
-| order-management | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
-| procure-to-pay | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| Log | Σ peaks | peak arc | peak div | peak end | peak obj | peak rel | peak start |
+|---|---|---|---|---|---|---|---|
+| container-logistics | 50802 | 45 | 36811 | 28 | 13882 | 29 | 7 |
+| order-management | 41981 | 225 | 30829 | 39 | 10840 | 40 | 8 |
+| procure-to-pay | 24696 | 34 | 15556 | 22 | 9054 | 22 | 8 |
 
 ### Mean contributions of the buffers over f ∈ {0.005, 0.01, 0.02, 0.05, 0.1}
 
@@ -176,21 +168,13 @@ Per level f: the loss L(N) of Footprint F1 (control flow) when all stream-sized 
 
 ## OC-DFG (Liss) (OC-DFG)
 
-Unbounded run against the offline model:
+Peaks of the unbounded run, the reference of every budgeted run:
 
-| Log | M_100 | Structural F1 | peak arcs | peak objects |
-|---|---|---|---|---|
-| container-logistics | 88154 | 1.000 | 74272 | 13882 |
-| order-management | 158225 | 1.000 | 147385 | 10840 |
-| procure-to-pay | 44981 | 1.000 | 35927 | 9054 |
-
-Precision and recall of the unbounded run against the offline model:
-
-| Log | Structural precision | Structural recall |
-|---|---|---|
-| container-logistics | 1.000 | 1.000 |
-| order-management | 1.000 | 1.000 |
-| procure-to-pay | 1.000 | 1.000 |
+| Log | Σ peaks | peak arcs | peak objects |
+|---|---|---|---|
+| container-logistics | 88154 | 74272 | 13882 |
+| order-management | 158225 | 147385 | 10840 |
+| procure-to-pay | 44981 | 35927 | 9054 |
 
 ### Mean contributions of the buffers over f ∈ {0.005, 0.01, 0.02, 0.05, 0.1}
 
@@ -342,21 +326,13 @@ Per level f: the loss L(N) of Structural F1 when all stream-sized buffers are bo
 
 ## OCPN (Liss) (OCPN)
 
-Unbounded run against the offline model:
+Peaks of the unbounded run, the reference of every budgeted run:
 
-| Log | M_100 | Structural F1 | peak arcs | peak event_activity | peak objects |
-|---|---|---|---|---|---|
-| container-logistics | 158399 | 0.864 | 74272 | 70245 | 13882 |
-| order-management | 230944 | 0.976 | 147385 | 72719 | 10840 |
-| procure-to-pay | 76655 | 1.000 | 35927 | 31674 | 9054 |
-
-Precision and recall of the unbounded run against the offline model:
-
-| Log | Structural precision | Structural recall |
-|---|---|---|
-| container-logistics | 0.980 | 0.773 |
-| order-management | 0.953 | 1.000 |
-| procure-to-pay | 1.000 | 1.000 |
+| Log | Σ peaks | peak arcs | peak event_activity | peak objects |
+|---|---|---|---|---|
+| container-logistics | 158399 | 74272 | 70245 | 13882 |
+| order-management | 230944 | 147385 | 72719 | 10840 |
+| procure-to-pay | 76655 | 35927 | 31674 | 9054 |
 
 ### Mean contributions of the buffers over f ∈ {0.005, 0.01, 0.02, 0.05, 0.1}
 
@@ -508,21 +484,13 @@ Per level f: the loss L(N) of Structural F1 when all stream-sized buffers are bo
 
 ## TOTeM (Liss) (TOTeM)
 
-Unbounded run against the offline model:
+Peaks of the unbounded run, the reference of every budgeted run:
 
-| Log | M_100 | Structural F1 | peak event_cardinality | peak lifespans | peak log_cardinality |
-|---|---|---|---|---|---|
-| container-logistics | 203234 | 1.000 | 108258 | 13882 | 81094 |
-| order-management | 748926 | 1.000 | 188218 | 10840 | 549868 |
-| procure-to-pay | 97511 | 1.000 | 41002 | 9054 | 47455 |
-
-Precision and recall of the unbounded run against the offline model:
-
-| Log | Structural precision | Structural recall |
-|---|---|---|
-| container-logistics | 1.000 | 1.000 |
-| order-management | 1.000 | 1.000 |
-| procure-to-pay | 1.000 | 1.000 |
+| Log | Σ peaks | peak event_cardinality | peak lifespans | peak log_cardinality |
+|---|---|---|---|---|
+| container-logistics | 203234 | 108258 | 13882 | 81094 |
+| order-management | 748926 | 188218 | 10840 | 549868 |
+| procure-to-pay | 97511 | 41002 | 9054 | 47455 |
 
 ### Mean contributions of the buffers over f ∈ {0.005, 0.01, 0.02, 0.05, 0.1}
 

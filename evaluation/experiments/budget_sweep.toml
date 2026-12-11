@@ -2,7 +2,6 @@
 # Run with: uv run --package ocelescope-streaming-evaluation streaming-eval run evaluation/experiments/budget_sweep.toml
 
 name = "budget_sweep"
-logs = ["container-logistics", "order-management", "procure-to-pay"]
 # Fractions of M_H, the memory the heuristic needs to hold every peak: at f = 1 nothing is evicted.
 fractions = [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0]
 
