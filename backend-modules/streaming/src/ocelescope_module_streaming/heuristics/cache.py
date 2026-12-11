@@ -7,14 +7,16 @@ deletes the key. Positions replace timestamps, and ties are broken by the fixed 
 (`Heuristic.order`).
 
     Heuristic  p(k)                                 h(b, (p), i)
-    FIFO       position of the first insertion      argmin p(k), O(ties)
-    LRU        position of the last insertion       argmin p(k), O(ties)
-    LFU        number of insertions                 argmin p(k), O(log c)
+    FIFO       position of the first insertion      argmin p(k), O(log c) amortized
+    LRU        position of the last insertion       argmin p(k), O(log c) amortized
+    LFU        number of insertions                 argmin p(k), O(log c) amortized
     LFU-DA     both, as a pair (f_k, n_k)           argmin norm(f_k) + norm(n_k), O(d + log c)
     Random     --                                   seeded random key of dom(b), O(1)
 
 FIFO and LRU keep p in the order of the positions they store, so the keys with the least position
-come first; only these are compared in the key order. LFU indexes its keys by count, and LFU-DA
+come first. Many keys can share it (an event inserts many keys at one position), so the keys of the
+least position are kept in a heap by the key order (`_LeastPositionKeys`), which is built once per
+position instead of comparing all of them on every eviction. LFU indexes its keys by count, and LFU-DA
 keeps the keys of each count by f_k, so that it scores only one key per distinct count d.
 """
 
@@ -37,6 +39,43 @@ from ocelescope_module_streaming.framework import (
 )
 
 
+class _LeastPositionKeys:
+    """The keys with the least position of a private buffer that is in the order of its positions,
+    least first in the key order: a heap with lazy removal, built from the leading keys of the
+    private buffer when their position changes. Keys that later get the same position are added on
+    insertion. An entry is current while the key still has that position. It indexes the private
+    buffer and holds the same keys, so it does not count towards the memory."""
+
+    def __init__(self, positions: PrivateBuffer[Any, int], order: KeyOrder) -> None:
+        self.positions = positions
+        self.order = order
+        self._position: int | None = None
+        self._heap: list[tuple[Any, int, Any]] = []
+        # Keeps keys out of the comparison, which need not support it.
+        self._tiebreak = itertools.count()
+
+    def inserted(self, key: Any, position: int) -> None:
+        if position == self._position:
+            heapq.heappush(self._heap, (self.order(key), next(self._tiebreak), key))
+
+    def least(self) -> Any:
+        position = self.positions[self.positions.first()]
+        if position != self._position:
+            self._rebuild(position)
+        while True:
+            while self._heap:
+                key = self._heap[0][2]
+                if self.positions.get(key) == position:
+                    return key
+                heapq.heappop(self._heap)
+            self._rebuild(position)
+
+    def _rebuild(self, position: int) -> None:
+        self._position = position
+        self._heap = [(self.order(key), next(self._tiebreak), key) for key in self.positions.leading()]
+        heapq.heapify(self._heap)
+
+
 @register_heuristic
 class FIFO(Heuristic[Any, Any]):
     name = "fifo"
@@ -50,16 +89,18 @@ class FIFO(Heuristic[Any, Any]):
         super().__init__(capacity, clock, params, order)
         # In order of the positions, since a key is appended when it enters.
         self.first = PrivateBuffer[Any, int]("first", capacity)
+        self._least = _LeastPositionKeys(self.first, self.order)
 
     def on_insert(self, key: Any, value: Any, position: int) -> None:
         if key not in self.first:
             self.first.set(key, position)
+            self._least.inserted(key, position)
 
     def on_evict(self, key: Any, value: Any, position: int) -> None:
         self.first.remove(key)
 
     def select(self, content: Mapping[Any, Any], position: int) -> Any:
-        return least(self.first.leading(), self.order)
+        return self._least.least()
 
     def private_buffers(self):
         return (self.first,)
@@ -78,15 +119,17 @@ class LRU(Heuristic[Any, Any]):
         super().__init__(capacity, clock, params, order)
         # In order of the positions, since a key moves to the end whenever it is inserted.
         self.last = PrivateBuffer[Any, int]("last", capacity)
+        self._least = _LeastPositionKeys(self.last, self.order)
 
     def on_insert(self, key: Any, value: Any, position: int) -> None:
         self.last.set(key, position, to_end=True)
+        self._least.inserted(key, position)
 
     def on_evict(self, key: Any, value: Any, position: int) -> None:
         self.last.remove(key)
 
     def select(self, content: Mapping[Any, Any], position: int) -> Any:
-        return least(self.last.leading(), self.order)
+        return self._least.least()
 
     def private_buffers(self):
         return (self.last,)

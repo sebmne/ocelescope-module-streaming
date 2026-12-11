@@ -17,8 +17,15 @@ Private buffers: p_last holds the position of the last insertion of each object,
 capacity of the served buffer; p_hist is a `Buffer` (U_type x U_act -> N) with capacity c_hist and
 its own LFU. On insertion, u sets p_last(o); on eviction of (o, (ot, a)), it deletes o from p_last
 and increments p_hist[(ot, a)]; on deletion, it only deletes o from p_last.
+
+All objects with the same pair (ot, a) share life(ot, a), so among them the one with the least
+p_last(o) (and the least key among those) has the greatest score. The objects are therefore kept
+in one heap per pair, and an eviction scores only the first object of each pair: O(d + log c) for
+d distinct pairs instead of O(c).
 """
 
+import heapq
+import itertools
 import math
 from collections.abc import Mapping
 from typing import Any
@@ -114,19 +121,55 @@ class Lifecycle(Heuristic[Any, Any]):
         self.histogram: Buffer[tuple[str, str], int] = Buffer(
             "histogram", histogram_capacity, LFU(histogram_capacity, clock), clock
         )
+        # The objects of `last` by the pair of their value, least p_last(o) and key first: heaps with
+        # lazy removal, derived from `last` and the values of the buffer, so they do not count
+        # towards the memory. An entry (p, order, _, o) is current while o has the pair and p_last(o) = p.
+        self._pair_of: dict[Any, tuple[str, str]] = {}
+        self._by_pair: dict[tuple[str, str], list[tuple[int, Any, int, Any]]] = {}
+        self._members: dict[tuple[str, str], int] = {}
+        self._tiebreak = itertools.count()
 
     def on_insert(self, key: Any, value: Any, position: int) -> None:
         self.last.set(key, position)
+        pair = lifecycle_pair(value)
+        previous = self._pair_of.get(key)
+        if previous != pair:
+            if previous is not None:
+                self._members[previous] -= 1
+            self._pair_of[key] = pair
+            self._members[pair] = self._members.get(pair, 0) + 1
+        heap = self._by_pair.setdefault(pair, [])
+        heapq.heappush(heap, (position, self.order(key), next(self._tiebreak), key))
+        if len(heap) > 2 * self._members[pair] + 16:
+            self._by_pair[pair] = heap = [entry for entry in heap if self._current(entry, pair)]
+            heapq.heapify(heap)
 
     def on_evict(self, key: Any, value: Any, position: int) -> None:
-        self.last.remove(key)
+        self._forget(key)
         pair = lifecycle_pair(value)
         self.histogram.ins(pair, self.histogram.get(pair, 0) + 1)
 
     def on_delete(self, key: Any, value: Any, position: int) -> None:
         # A deleted object was not forgotten because of its lifetime, so the histogram, which
         # learns from evictions, ignores it.
+        self._forget(key)
+
+    def _forget(self, key: Any) -> None:
         self.last.remove(key)
+        self._members[self._pair_of.pop(key)] -= 1
+
+    def _current(self, entry: tuple[int, Any, int, Any], pair: tuple[str, str]) -> bool:
+        last, _, _, key = entry
+        return self._pair_of.get(key) == pair and self.last.get(key) == last
+
+    def _first(self, pair: tuple[str, str]) -> tuple[Any, int] | None:
+        """The object of the pair with the least p_last(o), the least key among those, and p_last(o)."""
+        heap = self._by_pair[pair]
+        while heap:
+            if self._current(heap[0], pair):
+                return heap[0][3], heap[0][0]
+            heapq.heappop(heap)
+        return None
 
     def life(self, object_type: str, activity: str) -> float:
         """life(ot, a) for the current histogram p_hist."""
@@ -137,18 +180,18 @@ class Lifecycle(Heuristic[Any, Any]):
         totals: dict[str, int] = {}
         for (object_type, _), count in self.histogram.items():
             totals[object_type] = totals.get(object_type, 0) + count
-        lifetimes: dict[tuple[str, str], float] = {}
         best: list[Any] = []
         best_score = -1.0
-        for key, value in content.items():
-            pair = lifecycle_pair(value)
-            life = lifetimes.get(pair)
-            if life is None:
-                n_a = self.histogram.get(pair, 0)
-                life = lifetimes[pair] = expected_lifetime(
-                    n_a, totals.get(pair[0], 0), self.lifecycle_params.end_lifetime
-                )
-            score = (position - self.last[key]) / life
+        for pair in list(self._by_pair):
+            first = self._first(pair)
+            if first is None:
+                del self._by_pair[pair], self._members[pair]
+                continue
+            key, last = first
+            life = expected_lifetime(
+                self.histogram.get(pair, 0), totals.get(pair[0], 0), self.lifecycle_params.end_lifetime
+            )
+            score = (position - last) / life
             if score > best_score:
                 best, best_score = [key], score
             elif score == best_score:

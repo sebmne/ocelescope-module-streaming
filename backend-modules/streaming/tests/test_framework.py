@@ -40,6 +40,52 @@ def make_buffer(name: str, capacity: int | None, clock: Clock | None = None, **p
     return Buffer("b", capacity, heuristic, clock)
 
 
+def scanned_selection(name: str, buffer: Buffer[Any, Any]) -> Any:
+    """The key the definition of the heuristic selects, by scanning all candidates: what FIFO, LRU and
+    the lifecycle heuristic computed before they indexed their keys."""
+    h: Any = buffer.heuristic
+    if name in ("fifo", "lru"):
+        positions = h.first if name == "fifo" else h.last
+        return min(positions.leading(), key=h.order)
+    totals: Counter[str] = Counter()
+    for (object_type, _), count in h.histogram.items():
+        totals[object_type] += count
+    scores = {}
+    for key, value in buffer.items():
+        pair = (str(value[0]), str(value[1]))
+        life = expected_lifetime(h.histogram.get(pair, 0), totals[pair[0]], h.lifecycle_params.end_lifetime)
+        scores[key] = (buffer.clock.position - h.last[key]) / life
+    best = max(scores.values())
+    return min((key for key, score in scores.items() if score == best), key=h.order)
+
+
+@pytest.mark.parametrize("name", ["fifo", "lru", "lifecycle"])
+@pytest.mark.parametrize("seed", range(20))
+def test_indexed_selection_equals_scanning_all_candidates(name: str, seed: int) -> None:
+    # Many insertions per position, as an event inserts many keys, re-insertions, deletions and
+    # changing values: the indexed heuristics must still select what the scan selects.
+    rng, clock = random.Random(seed), Clock()
+    buffer = make_buffer(name, rng.randint(1, 12), clock)
+    compared = 0
+    for _ in range(600):
+        if rng.random() < 0.3:
+            clock.advance()
+        key = (rng.randint(0, 3), f"k{rng.randint(0, 25)}")
+        if rng.random() < 0.1:
+            buffer.delete(key)
+            continue
+        value = (f"t{rng.randint(0, 2)}", f"a{rng.randint(0, 3)}")
+        if key not in buffer.content and buffer.full:
+            expected = scanned_selection(name, buffer)
+            evicted = buffer.content[expected]
+            assert buffer.heuristic.select(buffer.content, clock.position) == expected
+            assert buffer.ins(key, value) == (expected, evicted)
+            compared += 1
+        else:
+            buffer.ins(key, value)
+    assert compared > 50
+
+
 # Buffer semantics
 
 
