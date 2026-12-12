@@ -44,6 +44,10 @@ class BufferSpec:
         default_capacity: The capacity used when a run does not configure the buffer.
         holds_model: Whether `emit` reads this buffer, so that evicting from it loses part of
             the model even if the eviction is not premature (condition (ii) of the paper).
+        model_sized: Whether the keys consist of activities and object types only, so that the
+            buffer never holds more entries than the model, however long the stream is (paper,
+            Definition "Model-Sized and Stream-Sized Buffers"). Otherwise the keys contain
+            objects, events or positions of the stream, and the buffer is stream-sized.
     """
 
     name: str
@@ -54,6 +58,7 @@ class BufferSpec:
     lifecycle_values: bool = False
     default_capacity: int = 1000
     holds_model: bool = False
+    model_sized: bool = False
 
 
 @dataclass(frozen=True, slots=True)

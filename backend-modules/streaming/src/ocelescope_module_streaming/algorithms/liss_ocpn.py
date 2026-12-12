@@ -21,10 +21,10 @@ from typing import Any, NamedTuple
 
 from pydantic import Field
 
+from ocelescope_module_streaming.algorithms.helpers.inductive_miner import inductive_miner
 from ocelescope_module_streaming.algorithms.helpers.liss_coupling import CouplingParams, synchronized
 from ocelescope_module_streaming.algorithms.liss_ocdfg import LissOCDFG, group_rows, ocdfg_members, upd_ocdfg
 from ocelescope_module_streaming.framework import BufferSpec, CoupledRemoval, StreamingAlgorithm, register_algorithm
-from ocelescope_module_streaming.inductive_miner import inductive_miner
 from ocelescope_module_streaming.models import OCPetriNet, build_ocpn
 from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, tobj
 
@@ -55,7 +55,7 @@ class OCPNParams(CouplingParams):
 @register_algorithm
 class LissOCPN(StreamingAlgorithm[OCPetriNet]):
     key = "liss_ocpn"
-    label = "OCPN (Liss et al.)"
+    label = "Object-centric Petri net (Liss et al., 2025)"
     description = (
         "The streaming object-centric Petri net of Liss et al. (2025): the buffers of their OC-DFG, and an "
         "event-activity buffer for the variable arcs. The inductive miner finds a net per object type, and the "

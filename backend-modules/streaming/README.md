@@ -17,15 +17,11 @@ The code follows the buffer-based framework of the paper (`paper/framework.tex`)
     et al. (BPMW 2026), and its variant `A_df'` (`directly_follows_prime.py`)
   - `liss_ocdfg.py`, `liss_ocpn.py`, `liss_totem.py` — the OC-DFG, OCPN and TOTeM of Liss et al. (SMA4PM 2025)
   - `ocpt.py` — `A_ocpt`, the OCPT discovery of Mühlmeyer et al. (BPMW 2026), adapted to fixed buffers
-  - `helpers/` — code that several algorithms share, e.g. the buffer synchronization of Liss et al.; no algorithms
-- `inductive_miner.py` — PM4Py's inductive miner on directly-follows graphs, for the OCPN and the DF² miner
-- `offline_algorithms/` — the offline algorithms, as references for the streaming ones
-  - `df2/` — the DF² miner, the reference for `A_ocpt`: DF² graphs and activity-type relations, how the miner
-    finds them in a log, and the step from them to an OCPT, which `A_ocpt` shares, with an exchangeable
-    inductive miner (by default PM4Py's)
-- `models/` — the OC-DFG, OCPN, TOTeM and OCPT resources the algorithms emit
-- `evaluation/` — the comparison of `A_ocpt` with the offline miner
-- `api/` — catalog, presets and live replays on background threads
+  - `helpers/` — code that several algorithms share, e.g. the buffer synchronization of Liss et al. and PM4Py's
+    inductive miner on directly-follows graphs (for the OCPN and `A_ocpt`); no algorithms
+- `models/` — the OC-DFG, OCPN, TOTeM and OCPT resources the algorithms emit, and how each is built from what an
+  algorithm derives (e.g. an OCPT from a mined DF² graph and the activity-type relations)
+- `api/` — catalog and live replays on background threads
 - `module.py` — module class `Streaming` (key `streaming`)
 
 Install it next to `ocelescope-backend` (e.g. as a uv workspace member of an
@@ -33,22 +29,14 @@ Ocelescope module project) and run `ocelescope-backend serve`.
 
 Run the checks with `pnpm run check:backend` from the repository root.
 
-## Comparing A_ocpt with the offline miner
+## Evaluation
 
-The comparison reports precision and recall of the DF² graph and of the activity-type relations, and the
-footprint scores of the trees (van Detten et al., BPM 2026). The footprints are computed by
-[rust4pm](https://github.com/BPM-Research-Group/rust4pm_BPM) through a small tool that has to be built once:
-
-```sh
-cargo build --release --manifest-path tools/footprint/Cargo.toml
-uv run python -m ocelescope_module_streaming.evaluation data/event_logs/container_logistics.db --obj 100 300 1000
-```
-
-Without the tool, the tests of the footprints are skipped, and `--no-footprints` leaves them out.
+The offline miners and the comparison with them live in the evaluation pipeline at `evaluation/` in the
+repository root (`pnpm run evaluate`); this module contains no offline algorithms.
 
 `A_ocpt` and the offline miner both use the first and last activities of all objects as start and end activities,
 as in the implementation of Mühlmeyer et al. (BPMW 2026), so that they can be compared. This differs from the
-definition of ICPM 2024, see `offline_algorithms/df2/miner.py`.
+definition of ICPM 2024, see `evaluation/src/streaming_evaluation/targets/ocpt.py`.
 
 ## Updating from the template
 

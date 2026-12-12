@@ -4,6 +4,8 @@ The buffers are those of A_df, but B_end is written only when an object is evict
 last activity is then counted as an end activity. Objects that are still buffered are unfinished
 and do not contribute an end activity. B_end thus needs no decrements. As long as B_end evicts
 nothing, the counts of A_df are those of A_df' plus the last activities of the buffered objects.
+
+A_df' is not registered, so it cannot be chosen in the app.
 """
 
 from collections.abc import Mapping, Sequence
@@ -14,7 +16,6 @@ from ocelescope_module_streaming.framework import (
     BufferSpec,
     CouplingSpec,
     StreamingAlgorithm,
-    register_algorithm,
 )
 from ocelescope_module_streaming.models import DFG, build_ocdfg
 from ocelescope_module_streaming.stream import Event, StreamItem, StreamOptions, TypedObject, tobj
@@ -29,6 +30,7 @@ BUFFERS = (
         value="count",
         default_capacity=200,
         holds_model=True,
+        model_sized=True,
     ),
 )
 
@@ -49,7 +51,6 @@ def upd_df_prime(buffers: Mapping[str, Buffer], activity: str, objects: Sequence
             inc(b_end, (last.object_type, last.activity))
 
 
-@register_algorithm
 class DirectlyFollowsPrime(StreamingAlgorithm[DFG]):
     key = "df_prime"
     label = "Directly-follows (A_df')"

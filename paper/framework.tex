@@ -1,9 +1,17 @@
 \section{A Buffer-Based Streaming Framework}
 \label{sec:framework}
 
-This section introduces a general framework for object-centric discovery on the basis of object-centric event streams. We restrict ourselves to streaming discovery algorithms with strictly bounded memory, which is the setting of Liss et al.~\cite{Liss2025}. As a consequence, the approach presented by Mühlmeyer et al.~\cite{Muehlmeyer2026} cannot directly be modeled in the framework. Everything an algorithm can remember is stored in \emph{buffers} of a fixed, finite capacity. When new information needs to be added to an already full buffer, a \emph{heuristic} selects information that is to be forgotten.
+This section introduces a general framework for object-centric discovery on object-centric event streams.
+We restrict ourselves to streaming discovery algorithms with strictly bounded memory, which is the setting of Liss et al.~\cite{Liss2025}.
+The online discovery of M\"uhlmeyer et al.~\cite{Muehlmeyer2026} does not bound its memory and therefore cannot be expressed in the framework as is; Section~\ref{sec:framework:ocpt} transfers it.
+Everything an algorithm stores is kept in \emph{buffers} of a fixed, finite capacity.
+When new information is inserted into a full buffer, a \emph{heuristic} selects the information to evict.
 
-The framework separates what an algorithm remembers from how it forgets. An algorithm defines which information is stored in its buffers and how the current model is computed from them. The capacity and heuristic of each buffer define how much is kept and what is forgotten. The same algorithm can therefore be run with different capacities and heuristics, which allows comparing heuristics on equal terms. We consider the cache replacement strategies of Liss et al.~\cite{Liss2025} and adapt the lifecycle estimation of Mühlmeyer et al.~\cite{Muehlmeyer2026} to fixed capacities. Figure~\ref{fig:framework} shows how one stream item is processed.
+The framework separates what an algorithm stores from how it evicts.
+An algorithm defines which information is stored in its buffers and how the current model is computed from them.
+The capacity and heuristic of each buffer define how much is kept and what is evicted.
+The same algorithm can therefore be run with different capacities and heuristics, which allows comparing heuristics on equal terms.
+We consider the cache replacement strategies of Liss et al.~\cite{Liss2025} and adapt the lifecycle estimation of M\"uhlmeyer et al.~\cite{Muehlmeyer2026} to fixed capacities. Figure~\ref{fig:framework} shows how one stream item is processed.
 
 \begin{figure}[t]
 \centering
@@ -97,25 +105,25 @@ receive after $s_i$, i.e., the materialized event log.
 
 \begin{example}[Running Example]
 \label{ex:running}
-Consider the order-management process with the object types $\mi{order}$ and $\mi{item}$. Each event $e_i$ of a log becomes the stream item $s_i = ((a_i, R_i, \emptyset), i)$ with timestamp $i$, where $R_i$ relates the objects of $e_i$ with the empty qualifier $\bot \in \Uqual$.
+Consider the process of Santa's workshop from Figure~\ref{fig:running-example} with the object types $\mi{letter}$ and $\mi{gift}$. Each event $e_i$ of a log becomes the stream item $s_i = ((a_i, R_i, \emptyset), i)$ with timestamp $i$, where $R_i$ relates the objects of $e_i$ with the empty qualifier $\bot \in \Uqual$.
 
-For an easier representation, we follow~\cite{Muehlmeyer2026} and we write each item as its activity and its objects, with orders in the upper and items in the lower row:
+For an easier representation, we follow~\cite{Muehlmeyer2026} and we write each item as its activity and its objects, with letters in the upper and gifts in the lower row:
 \[
 \begin{aligned}
   S_{\mi{ex}} = \bigl\langle\
-  & (\mi{place}, \ocs{o_1}{i_1}),\
-    (\mi{place}, \ocs{o_2}{i_2}),\
-    (\mi{pick}, \ocs{\phantom{o_1}}{i_1}),\
-    (\mi{pay}, \ocs{o_1}{\phantom{i_1}}),\
-    (\mi{ship}, \ocs{o_1}{i_1}),\\
-  & (\mi{pick}, \ocs{\phantom{o_1}}{i_2}),\
-    (\mi{place}, \ocs{o_3}{i_3}),\
-    (\mi{pay}, \ocs{o_2}{\phantom{i_2}}),\
-    (\mi{ship}, \ocs{o_2}{i_2})\ \bigr\rangle.
+  & (\mi{wish}, \ocs{l_1}{g_1}),\
+    (\mi{wish}, \ocs{l_2}{g_2}),\
+    (\mi{wrap}, \ocs{\phantom{l_1}}{g_1}),\
+    (\mi{check}, \ocs{l_1}{\phantom{g_1}}),\
+    (\mi{deliver}, \ocs{l_1}{g_1}),\\
+  & (\mi{wrap}, \ocs{\phantom{l_1}}{g_2}),\
+    (\mi{wish}, \ocs{l_3}{g_3}),\
+    (\mi{check}, \ocs{l_2}{\phantom{g_2}}),\
+    (\mi{deliver}, \ocs{l_2}{g_2})\ \bigr\rangle.
 \end{aligned}
 \]
-For instance, $(\mi{place}, \ocs{o_1}{i_1})$ stands for
-$s_1 = ((\mi{place}, \{(o_1, \mi{order}, \bot), (i_1, \mi{item}, \bot)\},
+For instance, $(\mi{wish}, \ocs{l_1}{g_1})$ stands for
+$s_1 = ((\mi{wish}, \{(l_1, \mi{letter}, \bot), (g_1, \mi{gift}, \bot)\},
 \emptyset), 1)$.
 The stream $S_{\mi{ex}}$ is well-formed.
 \end{example}
@@ -146,8 +154,8 @@ where the key $x = h(b, \mathbf{p}, i)$ is \emph{evicted}, $h$ is the selection
 function of the heuristic $H$.
 \end{definition}
 
-For a content $b$ with values in $\mathbb{N}$, let $b[k] = b(k)$ if
-$k \in \mi{dom}(b)$ and $b[k] = 0$ otherwise.
+% For a content $b$ with values in $\mathbb{N}$, let $b[k] = b(k)$ if
+% $k \in \mi{dom}(b)$ and $b[k] = 0$ otherwise.
 
 \begin{definition}[Heuristic]
 \label{def:heuristic}
@@ -174,7 +182,7 @@ buffer of the previous one, is finite.
 
 For the buffer that stores the last activity of each object of $S_{\mi{ex}}$,
 the private buffer of LRU after $s_3$ is
-$p = \{(o_1, 1), (o_2, 2), (i_1, 3), (i_2, 2)\}$, so LRU selects $o_1$.
+$p = \{(l_1, 1), (l_2, 2), (g_1, 3), (g_2, 2)\}$, so LRU selects $l_1$.
 Table~\ref{tab:heuristics} defines the cache replacement strategies of Liss
 et al.~\cite{Liss2025} in the same way.
 
@@ -198,7 +206,7 @@ LRU & position of the last insertion &
   $\arg\min_{k \in \mi{dom}(b)} p(k)$ \\
 LFU & number of insertions &
   $\arg\min_{k \in \mi{dom}(b)} p(k)$ \\
-LFU-DA & both, as a pair $(f_k, n_k)$ &
+LFU-DA & first insertion $f_k$ and number of insertions $n_k$ &
   $\arg\min_{k \in \mi{dom}(b)} \mi{norm}(f_k) + \mi{norm}(n_k)$ \\
 Random & -- & seeded random key of $\mi{dom}(b)$ \\
 \bottomrule
@@ -209,6 +217,33 @@ M\"uhlmeyer et al.~\cite{Muehlmeyer2026} evict an object once its inactivity
 exceeds a lifetime that is estimated from its last activity.
 We transfer this idea to fixed capacities: a full buffer evicts the object
 that exceeds its estimated lifetime the most.
+
+% \begin{definition}[Lifecycle Heuristic]
+% \label{def:lifecycle}
+% Let $T_{\mi{int}}, T_{\max}, c_{\mi{hist}} \in \mathbb{N}$ with
+% $T_{\mi{int}} < T_{\max}$ and $c_{\mi{hist}} \ge 1$, and let $c$ be the
+% capacity of a buffer whose values are pairs $(\mi{ot}, a)$ of an object type
+% and a last activity.
+% The lifecycle heuristic is $H_{\mi{LC}} = (\la P_{\mi{last}}, P_{\mi{hist}} \ra,
+% h, u)$ with the private buffers $P_{\mi{last}} = (K, \mathbb{N}, c, H_{\mi{RR}})$
+% for the position of the last insertion of each object and
+% $P_{\mi{hist}} = (\Utype \times \Uact, \mathbb{N}, c_{\mi{hist}}, H_{\mi{LFU}})$
+% for a histogram of the values of evicted objects.
+% On insertion, $u$ sets the position in $p_{\mi{last}}$, and on deletion, it
+% deletes the object from $p_{\mi{last}}$.
+% On eviction of $(o, (\mi{ot}, a))$, it also inserts $(\mi{ot}, a)$ into
+% $p_{\mi{hist}}$ with the count $p_{\mi{hist}}[(\mi{ot}, a)] + 1$.
+% The selection function is
+% \[
+%   h(b, (p_{\mi{last}}, p_{\mi{hist}}), i) = \arg\max_{o \in \mi{dom}(b)}
+%     \frac{i - p_{\mi{last}}(o)}{\mi{life}(b(o))},
+% \]
+% where $\mi{life}(\mi{ot}, a) \in [T_{\mi{int}} + 1, T_{\max}]$ is the delay
+% after which~\cite{Muehlmeyer2026} evict an object of type $\mi{ot}$ with last
+% activity $a$, given $n = \sum_{a' \in \Uact} p_{\mi{hist}}[(\mi{ot}, a')]$
+% completed lifecycles of type $\mi{ot}$, of which $n_a = p_{\mi{hist}}[(\mi{ot},
+% a)]$ end with $a$.
+% \end{definition}
 
 \begin{definition}[Lifecycle Heuristic]
 \label{def:lifecycle}
@@ -248,19 +283,18 @@ of~\cite{Muehlmeyer2026} that $a$ ends a lifecycle of type $\mi{ot}$,
 
 The expected lifetime is short if $a$ often ends lifecycles of type
 $\mi{ot}$.
-The parameter $\rho$ is the lifetime after an activity that is sure to end a
-lifecycle, relative to an activity that never does.
-For $\rho = 1$, the last activity does not matter, and the heuristic is LRU.
-M\"uhlmeyer et al.~\cite{Muehlmeyer2026} measure lifetimes in items, between two
-thresholds $T_{\mi{hint}}$ and $T_{\max}$.
-Up to rounding, their lifetime is $T_{\max} \cdot \mi{life}(\mi{ot}, a)$ with
-$\rho = T_{\mi{hint}} / T_{\max}$.
-Since the selection only compares lifetimes with each other, the factor
-$T_{\max}$ does not affect it.
+M\"uhlmeyer et al.~\cite{Muehlmeyer2026} bound the lifetime of an object by two
+thresholds $T_{\mi{hint}} < T_{\max}$ on its inactivity.
+Since our heuristic only compares lifetimes with each other, their absolute
+scale is irrelevant, and $\rho = T_{\mi{hint}} / T_{\max}$ is the lifetime
+relative to $T_{\max}$ of an object whose last activity certainly ends its
+lifecycle.
+A ratio above~$1$ means that an object has been inactive for longer than
+expected, and such objects are evicted first.
 In contrast to~\cite{Muehlmeyer2026}, nothing is evicted before a buffer is
 full, and the histogram has a fixed capacity, so the memory stays bounded.
 If the capacity covers all pairs of object types and activities, the histogram
-counts all evictions, including premature ones.
+counts all evictions.
 
 \subsection{Streaming Algorithms}
 \label{sec:framework:algorithms}
@@ -299,13 +333,8 @@ buffers, deletes these entries in $\mi{upd}$ after an eviction.
 
 \begin{example}[Streaming Directly-Follows Algorithm]
 \label{ex:dfg}
-We define $A_{\mi{df}}$, a directly-follows algorithm with fixed-size buffers.
-It adapts the directly-follows tracking of M\"uhlmeyer et
-al.~\cite{Muehlmeyer2026} and, like Liss et al.~\cite{Liss2025}, uses
-fixed-size buffers.
-Unlike M\"uhlmeyer et al., it stores counts for end activities, so the end
-activities of evicted objects remain available while their entries stay in
-$B_{\mi{end}}$.
+The algorithm $A_{\mi{df}}$ is the directly-follows part
+of~\cite{Muehlmeyer2026}.
 It has four buffers: $B_{\mi{obj}}$ maps each object to its type and last
 activity, $B_{\mi{arc}}$ counts arcs, $B_{\mi{start}}$ counts start activities,
 and $B_{\mi{end}}$ counts the objects ending with an activity.
@@ -364,7 +393,7 @@ The symbol $\_$ marks components that are not needed.}
 We run $A_{\mi{df}}$ on $S_{\mi{ex}}$.
 $B_{\mi{obj}}$ has capacity~$4$ and uses LRU.
 The other buffers have capacity~$10$ and never become full.
-Ties are broken by the order $o_1, o_2, o_3, i_1, i_2, i_3$.
+Ties are broken by the order $l_1, l_2, l_3, g_1, g_2, g_3$.
 Up to $s_6$, only four objects occur, so nothing is evicted.
 The following table shows $B_{\mi{obj}}$ from $s_6$ on, with the position of
 the last insertion of each object, as stored by LRU.
@@ -373,69 +402,48 @@ the last insertion of each object, as stored by LRU.
 \toprule
 Item & Objects in $B_{\mi{obj}}$ after the item & Evicted \\
 \midrule
-$s_6 = (\mi{pick}, \ocs{\phantom{o_1}}{i_2})$ &
-  $o_1\!: 5,\ o_2\!: 2,\ i_1\!: 5,\ i_2\!: 6$ & -- \\
-$s_7 = (\mi{place}, \ocs{o_3}{i_3})$ &
-  $o_3\!: 7,\ i_1\!: 5,\ i_2\!: 6,\ i_3\!: 7$ & $o_2$, $o_1$ \\
-$s_8 = (\mi{pay}, \ocs{o_2}{\phantom{i_2}})$ &
-  $o_2\!: 8,\ o_3\!: 7,\ i_2\!: 6,\ i_3\!: 7$ & $i_1$ \\
-$s_9 = (\mi{ship}, \ocs{o_2}{i_2})$ &
-  $o_2\!: 9,\ o_3\!: 7,\ i_2\!: 9,\ i_3\!: 7$ & -- \\
+$s_6 = (\mi{wrap}, \ocs{\phantom{l_1}}{g_2})$ &
+  $l_1\!: 5,\ l_2\!: 2,\ g_1\!: 5,\ g_2\!: 6$ & -- \\
+$s_7 = (\mi{wish}, \ocs{l_3}{g_3})$ &
+  $l_3\!: 7,\ g_1\!: 5,\ g_2\!: 6,\ g_3\!: 7$ & $l_2$, $l_1$ \\
+$s_8 = (\mi{check}, \ocs{l_2}{\phantom{g_2}})$ &
+  $l_2\!: 8,\ l_3\!: 7,\ g_2\!: 6,\ g_3\!: 7$ & $g_1$ \\
+$s_9 = (\mi{deliver}, \ocs{l_2}{g_2})$ &
+  $l_2\!: 9,\ l_3\!: 7,\ g_2\!: 9,\ g_3\!: 7$ & -- \\
 \bottomrule
 \end{tabular}
 \end{center}
 At $s_7$, both objects are new.
-Inserting $o_3$ evicts $o_2$, whose last insertion at position~$2$ is the
+Inserting $l_3$ evicts $l_2$, whose last insertion at position~$2$ is the
 oldest.
-Inserting $i_3$ then evicts $o_1$, which ties with $i_1$ at position~$5$ and
+Inserting $g_3$ then evicts $l_1$, which ties with $g_1$ at position~$5$ and
 comes first in the order.
-At $s_8$, $o_2$ is no longer buffered.
-Hence, $A_{\mi{df}}$ treats it as a new object, counts $\mi{pay}$ as a start
-activity of orders, and evicts $i_1$ to make room.
+At $s_8$, $l_2$ is no longer buffered.
+Hence, $A_{\mi{df}}$ treats it as a new object, counts $\mi{check}$ as a start
+activity of letters, and evicts $g_1$ to make room.
 
 The resulting model differs from the offline model only in the false start
-activity $\mi{pay}$ of orders.
+activity $\mi{check}$ of letters.
 Two further errors are masked.
-The arc from $\mi{place}$ to $\mi{pay}$ of $o_2$ is missing, but $o_1$
+The arc from $\mi{wish}$ to $\mi{check}$ of $l_2$ is missing, but $l_1$
 contributes the same arc.
-The count of $o_2$ for the end activity $\mi{place}$ is never removed, but
-$o_3$ currently ends with $\mi{place}$ as well.
+The count of $l_2$ for the end activity $\mi{wish}$ is never removed, but
+$l_3$ currently ends with $\mi{wish}$ as well.
 
 The lifecycle heuristic with $\rho = 0.1$ and $c_{\mi{hist}} = 10$ behaves
 differently.
 At $s_7$, its histogram is still empty, so all objects have the same expected
-lifetime $0.988$, and it evicts $o_2$ like LRU.
-This eviction records $\mi{place}$ as an end activity of orders, which lowers
-the confidence that $\mi{ship}$ ends an order.
-The expected lifetime of $o_1$ therefore rises to $0.995$, while $i_1$ keeps
+lifetime $0.988$, and it evicts $l_2$ like LRU.
+This eviction records $\mi{wish}$ as an end activity of letters, which lowers
+the confidence that $\mi{deliver}$ ends a letter.
+The expected lifetime of $l_1$ therefore rises to $0.995$, while $g_1$ keeps
 $0.988$.
-Both were last inserted at position~$5$, so $i_1$ has the larger ratio and is
-evicted instead of $o_1$.
-At $s_8$, the heuristic evicts $o_1$.
-The model is the same as with LRU, but the eviction of $o_2$, which was a
+Both were last inserted at position~$5$, so $g_1$ has the larger ratio and is
+evicted instead of $l_1$.
+At $s_8$, the heuristic evicts $l_1$.
+The model is the same as with LRU, but the eviction of $l_2$, which was a
 mistake, has misled the heuristic.
 \end{example}
-
-\subsection{Premature Evictions}
-\label{sec:framework:premature}
-
-\begin{definition}[Premature Eviction]
-\label{def:premature}
-Let $B$ be a buffer of a streaming algorithm $A$ that processes an
-object-centric event stream $S$.
-An eviction of a key $k$ from $B$ is premature if and only if $k$ is inserted
-into $B$ again after this eviction.
-\end{definition}
-
-In Example~\ref{ex:run}, the eviction of $o_2$ is premature, while the
-evictions of $o_1$ and $i_1$ are not.
-
-The important factors of algorithms in this framework are thus the choice of
-capacity and especially the eviction heuristic, as model errors result from
-premature evictions once the buffers holding the model are large enough.
-In the following evaluation, we test several heuristics for online discovery
-algorithms and compare the resulting models to the offline discovery.
-Moreover, we compute the fraction of prematurely evicted keys.
 
 \subsection{Transferring the Online OCPT Discovery}
 \label{sec:framework:ocpt}
@@ -518,15 +526,13 @@ $\eta$ is a hash function.}
         a lifecycle.
         Arcs, start and end activities, and relations are evidence for the model
         rather than entities that end, so they are evicted by recency.
-  \item[One eviction parameter.] The original schedule needs two thresholds,
+  \item[One eviction parameter.] The original schedule needs both thresholds
         $T_{\mi{hint}}$ and $T_{\max}$, since they determine at which point in
         time an object is evicted.
         In our framework, the capacity determines when to evict, and the
-        heuristic only decides which object.
-        For this decision, lifetimes are merely compared with each other, so their
-        absolute scale is irrelevant and only the ratio
-        $\rho = T_{\mi{hint}} / T_{\max}$ remains.
-        This streamlines the algorithm and leaves fewer parameters to tune.
+        heuristic only decides which object, so only the ratio~$\rho$ remains
+        (Definition~\ref{def:lifecycle}).
+        This leaves fewer parameters to tune.
   \item[Buffer synchronization.] The divergence index stores the objects of the
         respective type instead of their hash.
         When $B_{\mi{obj}}$ evicts an object, all index entries containing it are
@@ -547,9 +553,9 @@ OCPT discovery on equal terms.
 As arcs, start, and end activities are counted, rare start and end activities,
 e.g., those caused by premature evictions, can additionally be filtered.
 
-Without this filter, $A_{\mi{ocpt}}$ still yields the same model as the offline
-discovery on the items processed so far if $B_{\mi{obj}}$ has no premature evictions
-and the other buffers evict nothing.
+Without this filter, $A_{\mi{ocpt}}$ yields the same model as the offline
+discovery as long as $B_{\mi{obj}}$ has no premature evictions and the other
+buffers evict nothing (Section~\ref{sec:framework:premature}).
 
 A premature eviction adds false start and end activities, and through the
 synchronization, it can also hide divergence.
@@ -557,3 +563,54 @@ Finally, the entries of $B_{\mi{div}}$ are no longer of constant size.
 An entry is only inserted if all objects in its key are in $B_{\mi{obj}}$, which limits its size to the capacity of $B_{\mi{obj}}$.
 In practice, we expect the keys to be much smaller, since an event typically
 involves only a few objects of the same type.
+
+\subsection{Premature Evictions}
+\label{sec:framework:premature}
+
+\begin{definition}[Premature Eviction]
+\label{def:premature}
+Let $B$ be a buffer of a streaming algorithm $A$ that processes an
+object-centric event stream $S$.
+An eviction of a key $k$ from $B$ is premature if and only if $k$ is inserted
+into $B$ again after this eviction.
+\end{definition}
+
+In Example~\ref{ex:run}, the eviction of $l_2$ is premature, while the
+evictions of $l_1$ and $g_1$ are not.
+Only the premature eviction causes an error in the model.
+This holds in general.
+
+\begin{proposition}[Exactness without Premature Evictions]
+\label{prop:exact}
+Let $S$ be a well-formed stream and $i \ge 1$.
+Suppose that no key evicted from $B_{\mi{obj}}$ of $A_{\mi{df}}$ while
+processing $S_{\le i}$ is inserted into $B_{\mi{obj}}$ again while processing
+$S_{\le i}$, and that $B_{\mi{arc}}$, $B_{\mi{start}}$, and $B_{\mi{end}}$
+evict nothing.
+Then, after $s_i$, $\mi{emit}$ yields the arcs, start activities, and end
+activities per object type that the offline discovery~\cite{Muehlmeyer2026}
+obtains from $S_{\le i}$.
+\end{proposition}
+
+\begin{proof}[Sketch]
+By induction over the items, every object $o$ of $S_{\le i}$ satisfies one of
+two cases: $o$ is buffered with its type and its last activity so far, or
+$o$ was evicted and does not occur again in $S_{\le i}$, since it would
+otherwise be inserted again.
+Hence, an object of an event is in $\mi{dom}(b_{\mi{obj}})$ if and only if it
+occurred before, so $A_{\mi{df}}$ counts an arc for exactly the objects that
+have a predecessor and a start activity for exactly the new ones.
+The end count of an evicted object remains in $B_{\mi{end}}$, which is correct,
+since the object does not occur again.
+As the other buffers evict nothing, all counts equal the offline counts, and so
+do their domains.
+\end{proof}
+
+The same argument applies to $A_{\mi{ocpt}}$, whose synchronization deletes
+only index entries that are needed again if all of their objects recur, which
+requires a premature eviction.
+Hence, as long as the buffers holding the model are large enough, every model
+error results from a premature eviction, and the heuristic of $B_{\mi{obj}}$
+determines how many of them occur.
+The evaluation therefore measures both the premature evictions and the
+deviation of the resulting models from the offline discovery.

@@ -158,7 +158,7 @@ def group_rows(rows: Iterable[ArcRow]) -> GroupedRows:
 @register_algorithm
 class LissOCDFG(StreamingAlgorithm[DFG]):
     key = "liss_ocdfg"
-    label = "OC-DFG (Liss et al.)"
+    label = "Object-centric DFG (Liss et al., 2025)"
     description = (
         "The streaming OC-DFG of Liss et al. (2025): an object buffer with the last activity of each object, "
         "and an arc buffer with one row per object and event. The model groups the buffered rows."

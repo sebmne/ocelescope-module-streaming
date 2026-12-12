@@ -5,6 +5,7 @@ buffer, stored explicitly, and breaks ties by the natural order of the keys.
 """
 
 import random
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
@@ -29,6 +30,7 @@ from ocelescope_module_streaming.framework import (
     natural_order,
 )
 from ocelescope_module_streaming.heuristics import LifecycleParams, expected_lifetime
+from ocelescope_module_streaming.heuristics.cache import RandomReplacement
 from ocelescope_module_streaming.stream import Event, StreamItem, tobj
 
 
@@ -36,6 +38,52 @@ def make_buffer(name: str, capacity: int | None, clock: Clock | None = None, **p
     clock = clock or Clock()
     heuristic = make_heuristic(HeuristicConfig(name=name, params=params), capacity, clock)
     return Buffer("b", capacity, heuristic, clock)
+
+
+def scanned_selection(name: str, buffer: Buffer[Any, Any]) -> Any:
+    """The key the definition of the heuristic selects, by scanning all candidates: what FIFO, LRU and
+    the lifecycle heuristic computed before they indexed their keys."""
+    h: Any = buffer.heuristic
+    if name in ("fifo", "lru"):
+        positions = h.first if name == "fifo" else h.last
+        return min(positions.leading(), key=h.order)
+    totals: Counter[str] = Counter()
+    for (object_type, _), count in h.histogram.items():
+        totals[object_type] += count
+    scores = {}
+    for key, value in buffer.items():
+        pair = (str(value[0]), str(value[1]))
+        life = expected_lifetime(h.histogram.get(pair, 0), totals[pair[0]], h.lifecycle_params.end_lifetime)
+        scores[key] = (buffer.clock.position - h.last[key]) / life
+    best = max(scores.values())
+    return min((key for key, score in scores.items() if score == best), key=h.order)
+
+
+@pytest.mark.parametrize("name", ["fifo", "lru", "lifecycle"])
+@pytest.mark.parametrize("seed", range(20))
+def test_indexed_selection_equals_scanning_all_candidates(name: str, seed: int) -> None:
+    # Many insertions per position, as an event inserts many keys, re-insertions, deletions and
+    # changing values: the indexed heuristics must still select what the scan selects.
+    rng, clock = random.Random(seed), Clock()
+    buffer = make_buffer(name, rng.randint(1, 12), clock)
+    compared = 0
+    for _ in range(600):
+        if rng.random() < 0.3:
+            clock.advance()
+        key = (rng.randint(0, 3), f"k{rng.randint(0, 25)}")
+        if rng.random() < 0.1:
+            buffer.delete(key)
+            continue
+        value = (f"t{rng.randint(0, 2)}", f"a{rng.randint(0, 3)}")
+        if key not in buffer.content and buffer.full:
+            expected = scanned_selection(name, buffer)
+            evicted = buffer.content[expected]
+            assert buffer.heuristic.select(buffer.content, clock.position) == expected
+            assert buffer.ins(key, value) == (expected, evicted)
+            compared += 1
+        else:
+            buffer.ins(key, value)
+    assert compared > 50
 
 
 # Buffer semantics
@@ -150,6 +198,30 @@ def test_cache_heuristics_match_their_definition(name: str, seed: int) -> None:
             assert (evicted[0] if evicted else None) == expected
 
 
+@pytest.mark.parametrize("seed", range(4))
+def test_lfu_da_matches_its_definition_with_deletions_and_many_counts(seed: int) -> None:
+    # LFU-DA scores one key per count; this needs many counts, many keys entering at the same
+    # position (ties on f_k), deletions, and enough steps for its heaps to be rebuilt.
+    clock = Clock()
+    buffer = make_buffer("lfu_da", 40, clock)
+    records = Records()
+    buffer.listeners.append(records.listen)
+    rng = random.Random(seed)
+    hot = list(range(12))
+    for step in range(3000):
+        clock.advance()
+        for _ in range(rng.randrange(1, 7)):
+            key = rng.choice(hot) if rng.random() < 0.5 else rng.randrange(200)
+            if rng.random() < 0.08:
+                buffer.delete(key)
+                continue
+            expected = None
+            if key not in buffer and buffer.full:
+                expected = reference("lfu_da", records.insertions())
+            evicted = buffer.ins(key, None)
+            assert (evicted[0] if evicted else None) == expected, step
+
+
 def test_random_is_seeded_and_selects_buffered_keys() -> None:
     def evictions(seed: int) -> list[Any]:
         buffer = make_buffer("random", 4, seed=seed)
@@ -157,6 +229,39 @@ def test_random_is_seeded_and_selects_buffered_keys() -> None:
 
     assert evictions(3) == evictions(3)
     assert evictions(3) != evictions(4)
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_random_evicts_a_buffered_key_with_deletions(seed: int) -> None:
+    buffer = make_buffer("random", 30, seed=seed)
+    rng = random.Random(seed)
+    for _ in range(5000):
+        key = rng.randrange(120)
+        if rng.random() < 0.1:
+            buffer.delete(key)
+            continue
+        before = set(buffer.keys())
+        evicted = buffer.ins(key, None)
+        if evicted is not None:
+            assert evicted[0] in before and evicted[0] != key
+        heuristic = buffer.heuristic
+        assert isinstance(heuristic, RandomReplacement)
+        assert sorted(heuristic._keys) == sorted(buffer.keys())
+
+
+def test_random_evicts_every_key_equally_often() -> None:
+    counts: Counter[str] = Counter()
+    for seed in range(4000):
+        buffer = make_buffer("random", 4, seed=seed)
+        for key in "abcd":
+            buffer.ins(key, None)
+        buffer.delete("b")
+        buffer.ins("b", None)
+        evicted = buffer.ins("e", None)
+        assert evicted is not None
+        counts[evicted[0]] += 1
+    assert set(counts) == set("abcd")
+    assert all(900 < n < 1100 for n in counts.values())
 
 
 class Seen(NamedTuple):

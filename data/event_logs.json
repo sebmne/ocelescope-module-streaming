@@ -1,12 +1,44 @@
 {
-	"base_path": "event_logs",
-	"event_logs": [
-		{
-			"key": "container-logistics",
-			"name": "Container Logistics",
-			"version": "3",
-			"file": "container_logistics.db",
-			"url": "https://doi.org/10.5281/zenodo.18373888"
-		}
-	]
+  "base_path": "event_logs",
+  "event_logs": [
+    {
+      "key": "container-logistics",
+      "name": "Container Logistics",
+      "version": "3",
+      "file": "logistics.db",
+      "url": "https://doi.org/10.5281/zenodo.18373888"
+    },
+    {
+      "key": "order-management",
+      "name": "Order Management",
+      "version": "1",
+      "file": "order_management.db"
+    },
+    {
+      "key": "procure-to-pay",
+      "name": "Procure-to-Pay",
+      "version": "1",
+      "file": "procure_to_pay.db"
+    },
+    {
+      "key": "hinge",
+      "name": "Hinge",
+      "version": "1",
+      "file": "hinge.db"
+    },
+    {
+      "key": "age-of-empires",
+      "name": "Age of Empires (10 matches)",
+      "version": "2",
+      "file": "age_of_empires_10.db",
+      "url": "https://doi.org/10.5281/zenodo.13365584"
+    },
+    {
+      "key": "angular",
+      "name": "Angular GitHub Commits",
+      "version": "1",
+      "file": "angular.db",
+      "url": "https://doi.org/10.5281/zenodo.8430332"
+    }
+  ]
 }

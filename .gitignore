@@ -1,3 +1,7 @@
+paper/
+data/event_logs/age_of_empires*
+data/event_logs/angular*
+
 # Python
 .venv/
 __pycache__/
@@ -25,3 +29,6 @@ compose.override.yaml
 .ruff_cache/
 *.tsbuildinfo
 .claude/
+
+
+# Evaluation results (regenerate with `pnpm run evaluate`)
