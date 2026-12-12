@@ -87,6 +87,21 @@ The processing times are only comparable if every process runs on an equally fas
 with performance and efficiency cores (e.g. Apple silicon), set `--workers` to the number of
 performance cores (`sysctl -n hw.perflevel0.physicalcpu` on macOS).
 
+## Paper figures and the processing-time experiment
+
+`scripts/paper_figures.py` makes the figures of `paper/evaluation.tex` from the stored results and
+writes them to `paper/paper_figures/` (copied into the paper as is); it prints the numbers of the
+tables. `scripts/throughput.py` is the short processing-time experiment of the paper: one run per log,
+algorithm and heuristic at one budget (f = 0.1 of M_H by default), plus the unbounded run, with the
+time of every event. It writes `results/throughput/` (runs.csv with the boxplot statistics, times/
+with the raw times) and then the boxplot `paper/paper_figures/throughput.pdf`. Its docstring explains
+how to run it on all six logs with one worker per performance core.
+
+```sh
+uv run --package ocelescope-streaming-evaluation python evaluation/scripts/paper_figures.py
+caffeinate -i uv run --package ocelescope-streaming-evaluation python evaluation/scripts/throughput.py --workers 4
+```
+
 ## Measures
 
 | Model | Measures |

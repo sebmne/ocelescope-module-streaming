@@ -1,428 +1,271 @@
 \section{Evaluation}
 \label{sec:evaluation}
 
-The quality of a model discovered by $A_{\mi{ocpt}}$ depends on the capacity and
-the heuristic of each of its buffers.
-Since the sizes of the buffers differ by orders of magnitude between logs and
-between buffers, fixed absolute capacities, as used by L\"oseke~\cite{Loeseke2025},
-do not allow comparing results across logs.
-Moreover, heuristics that keep statistics in private buffers use more memory than
-those that do not, so equal capacities do not mean equal memory.
-We therefore give each configuration a total memory budget, which is shared by
-all buffers including the private ones, and express it relative to the memory
-that the unbounded run needs.
+A user who sets up a streaming discovery algorithm in our framework has to choose a heuristic and
+a capacity for every buffer.
+We derive guidelines for both choices from three questions:
+\begin{description}
+  \item[Q1] Which heuristic should be used for which algorithm when memory is limited?
+            We sweep a total memory budget over all algorithms, logs, and heuristics
+            (Section~\ref{sec:evaluation:budget}).
+  \item[Q2] For which buffers should a user be generous with memory?
+            We bound the buffers in all combinations and attribute the loss in quality to the
+            individual buffers (Section~\ref{sec:evaluation:shapley}).
+  \item[Q3] Which heuristics hold up best under a high event throughput?
+            We time every event in one configuration per algorithm, log, and heuristic
+            (Section~\ref{sec:evaluation:time}).
+\end{description}
+Framework, algorithms, and evaluation pipeline are implemented in Python\footnote{\url{https://github.com/sebmne/ocelescope-module-streaming}; the experiments are
+defined in \texttt{evaluation/experiments}, and all results, including per-log figures and tables
+that we omit here, are in \texttt{evaluation/results}.}.
+The experiments ran on Apple~M4 with 24GB RAM.
 
-\subsection{Memory Budget}
+\paragraph{Logs and algorithms.}
+We replayed six object-centric event logs as event streams: Container Logistics, Order Management, Procure-to-Pay, Hinge, and the real-life logs Age of Empires and Angular\footnote{\url{https://www.ocel-standard.org/event-logs/overview/}}.
+We evaluate $A_{\mi{ocpt}}$ (Section~\ref{sec:framework:ocpt}) with its buffer synchronization and the OC-DFG, OCPN, and TOTeM discovery of Liss et al.~\cite{Liss2025}.
+The algorithms of Liss et al.\ keep an object buffer $B_{\mi{obj}}$ (for TOTeM, the lifespans
+$B_{\mi{life}}$) and store their observations as \emph{rows}: one row per object and event for the
+arcs ($B_{\mi{arc}}$), one per event and object type for the OCPN ($B_{\mi{ea}}$), and, for TOTeM,
+one per pair of related objects ($B_{\mi{lc}}$) and per event and pair of object types
+($B_{\mi{ec}}$).
+A row is inserted once under a fresh key and never again.
+
+\paragraph{Reference and quality.}
+We compare the final model of every bounded run with the model of the \emph{unbounded} run, in which no buffer has a capacity.
+This isolates the effect of the memory restriction from what an algorithm gets wrong by design;
+for $A_{\mi{ocpt}}$, the unbounded run yields the offline OCPT.
+We compare OCPTs by the $F_1$ of fitness and precision of their control-flow footprints~\cite{van2026footprint}, a behavioral measure.
+For the models of Liss et al., we use the structural $F_1$, the harmonic mean of precision and recall, each averaged over the model components (e.g., arcs, start, and end activities for the OC-DFG).
+The peak $\pi_b$ of a buffer $B_b$ is the largest number of entries it holds in the unbounded run.
+
+% ---------------------------------------------------------------------------
+\subsection{Eviction Heuristic Performance with Restricted Memory Budgets}
 \label{sec:evaluation:budget}
 
-\begin{definition}[Memory]
-\label{def:memory}
-Let $B = (K, V, c, H)$ be a buffer whose heuristic
-$H = (P_1, \dots, P_m, h, u)$ has the private buffers $P_1, \dots, P_m$.
-The memory of $B$ is
-\[
-  \mi{mem}(B) = c + \sum_{j=1}^{m} \mi{mem}(P_j).
-\]
-The memory of a streaming algorithm $A = (B_1, \dots, B_n, \mi{upd}, \mi{emit})$ is
-$\mi{mem}(A) = \sum_{b=1}^{n} \mi{mem}(B_b)$.
-\end{definition}
+\paragraph{Setup.}
+The memory of a buffer is its capacity plus the capacities of the private buffers of its
+heuristic (Section~\ref{sec:framework:algorithms}): $c$ for random replacement, $2c$ for FIFO,
+LRU, LFU, and LFU-DA, and $2c + 2c_{\mi{hist}}$ for the lifecycle heuristic.
+The \emph{need} $\nu_b$ of $B_b$ is its memory at the capacity $c = \pi_b$, and
+$M_H = \sum_b \nu_b$ is the memory with which heuristic $H$ never evicts.
+For a budget fraction $f$, the budget $M = f \cdot M_H$ is split by water-filling: $B_b$ receives
+$M_b = \min(\nu_b, \lambda)$ with the largest level $\lambda$ such that
+$\sum_b M_b \le M$, and its capacity is the largest whose memory fits into $M_b$.
+Small buffers thus keep their peak, and the large ones share the rest equally.
+Since the peaks differ by orders of magnitude (from 7 to 36\,811 entries for $A_{\mi{ocpt}}$ on
+Container Logistics), a split proportional to the peaks would starve the small buffers.
+Since small buffers usually hold information directly used by the \emph{emit} function, this would severely impact model quality.
+We run $f \in \{0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1\}$; at $f = 1$, no heuristic evicts.
+In each run, all buffers use the same heuristic.
+The lifecycle heuristic ($\rho = 0.1$) only serves the object buffers, while the others use LRU,
+and its histogram gets $c_{\mi{hist}} = \max(1, \min(\eta, \lfloor M_b / 4 \rfloor))$ entries,
+where $\eta$ is the number of pairs of object types and activities.
+For random replacement, we report the mean over five seeds.
 
-Since every chain of private buffers is finite (Definition~\ref{def:heuristic}),
-$\mi{mem}$ is well-defined.
-It counts entries, which is the unit in which the capacities bound
-the state (Section~\ref{sec:framework:algorithms}).
-By Table~\ref{tab:heuristics} and Definition~\ref{def:lifecycle}, a buffer with
-capacity $c$ has the memory
-\[
-  \mi{mem}(B) =
-  \begin{cases}
-    c & \text{for random replacement,}\\
-    2c & \text{for FIFO, LRU, LFU, and LFU-DA,}\\
-    2c + 2c_{\mi{hist}} & \text{for the lifecycle heuristic,}
-  \end{cases}
-\]
-since $P_{\mi{last}}$ uses random replacement and $P_{\mi{hist}}$ uses LFU.
+We compare the heuristics in two ways.
+At \emph{equal capacity}, i.e., at the same $f$, all heuristics keep the same number of entries,
+which compares their choices of what to evict.
+At \emph{equal memory}, the private buffers count as well, so random replacement, which has none,
+gets twice the capacity of the others.
+Figure~\ref{fig:budget} shows the $F_1$ at equal memory, averaged over the logs.
+For respective plots for individual OCELs we refer to the github repository.
+Table~\ref{tab:budget} quantifies both comparisons against FIFO, the baseline of Liss et al.~\cite{Liss2025}.
 
-The reference for the budget is the run without evictions.
-We run $A$ on the stream $S$ with capacities that exceed the length of $S$, so
-that no buffer ever evicts.
-Its contents therefore do not depend on the heuristics.
-Let $b_b^i$ be the content of $B_b$ after the item at position $i$.
-The \emph{peak} of $B_b$ on $S$ and the \emph{reference memory} are
-\[
-  \pi_b = \max_{i} |\mi{dom}(b_b^i)|
-  \qquad\text{and}\qquad
-  M_{100} = \sum_{b=1}^{n} \pi_b.
-\]
-$M_{100}$ is the smallest memory with which random replacement never evicts.
-It does not depend on the heuristics, so it is a common reference for all of
-them.
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{paper_figures/budget-sweep.pdf}
+  \caption{$F_1$ of the final model against the memory of the run relative to
+    $\sum_b \pi_b$, the memory that random replacement needs to never evict, averaged over the six
+    logs.
+    FIFO, LRU, LFU-DA, and the lifecycle heuristic nearly coincide.}
+  \label{fig:budget}
+\end{figure}
 
-A buffer never needs more memory than it takes to hold its peak.
-Let $\nu_b$ be the memory of $B_b$ with the capacity $c = \pi_b$, with
-$c_{\mi{hist}} = \eta$ for the lifecycle heuristic (see below).
-We call $\nu_b$ the \emph{need} of $B_b$.
+\begin{table}[t]
+  \centering
+  \caption{Difference of the $F_1$ of each heuristic to FIFO in percentage points, averaged over
+    the logs and the budgets $f < 1$, and the number of logs on which the heuristic is better~/
+    worse than FIFO by more than $0.5$ points on average.
+    Equal capacity compares the runs at the same $f$.
+    Equal memory compares random replacement at $f$ with FIFO at $f/2$, which use the same memory,
+    for $f \in \{0.01, 0.02, 0.1, 0.2\}$.}
+  \label{tab:budget}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}l rc rc rc rc@{}}
+    \toprule
+    & \multicolumn{2}{c}{$A_{\mi{ocpt}}$} & \multicolumn{2}{c}{OC-DFG}
+    & \multicolumn{2}{c}{OCPN} & \multicolumn{2}{c}{TOTeM} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(l){8-9}
+    Heuristic & $\Delta F_1$ & $+/-$ & $\Delta F_1$ & $+/-$ & $\Delta F_1$ & $+/-$
+    & $\Delta F_1$ & $+/-$ \\
+    \midrule
+    \multicolumn{9}{@{}l}{\emph{Equal capacity}} \\
+    LRU       & $-0.4$ & 1/3 & $ 0.0$ & 1/1 & $+0.2$ & 1/0 & $ 0.0$ & 2/1 \\
+    LFU       & $+0.2$ & 3/2 & $-9.2$ & 1/4 & $-7.3$ & 0/5 & $-3.4$ & 0/5 \\
+    LFU-DA    & $+0.3$ & 2/1 & $-0.9$ & 0/2 & $ 0.0$ & 1/1 & $-1.3$ & 1/2 \\
+    Lifecycle & $+0.1$ & 1/1 & $+0.1$ & 1/0 & $+0.2$ & 1/0 & $+0.1$ & 3/1 \\
+    Random    & $+1.0$ & 2/2 & $-0.7$ & 2/4 & $+5.1$ & 5/1 & $-3.1$ & 2/4 \\
+    \midrule
+    \multicolumn{9}{@{}l}{\emph{Equal memory}} \\
+    Random    & $+4.6$ & 5/1 & $+5.3$ & 4/2 & $+10.7$ & 6/0 & $-0.4$ & 4/2 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
 
-\begin{definition}[Budgeted Configuration]
-\label{def:budget}
-Let $A$ be a streaming algorithm, $S$ a stream, $f > 0$ a budget fraction, and
-$H_1, \dots, H_n$ the heuristics of the buffers $B_1, \dots, B_n$ with the needs
-$\nu_1, \dots, \nu_n$.
-The total budget $M = f \cdot M_{100}$ is split by \emph{water-filling}:
-$B_b$ receives the budget
-\[
-  M_b = \min(\nu_b, \lambda),
-  \qquad\text{where}\qquad
-  \lambda = \max\Big\{\, \ell \ge 0 \;\Big|\; \sum_{b=1}^{n} \min(\nu_b, \ell) \le M \,\Big\}.
-\]
-The capacity $c_b$ of $B_b$ is the largest $c \ge 1$ with
-$\mi{mem}(B_b) \le M_b$, or $c_b = 1$ if there is none.
-For the lifecycle heuristic, the histogram first receives
-\[
-  c_{\mi{hist}} = \max\left(1,\ \min\left(\eta,\ \lfloor M_b / 4 \rfloor\right)\right),
-\]
-where $\eta$ is the number of distinct pairs of object types and activities in
-$S$.
-\end{definition}
+\paragraph{The algorithms differ more than the heuristics.}
+$A_{\mi{ocpt}}$ tolerates small budgets best.
+On the four simulated logs, its footprint $F_1$ stays above $0.83$ with every heuristic except LFU
+and LRU down to $0.5\,\%$ of $M_H$, and above $0.96$ on Hinge.
+On the two real-life logs, it collapses.
+On Angular, it stays at~$1$ down to $f = 0.1$, where $B_{\mi{obj}}$ keeps $4\,\%$ of its objects;
+below, the premature evictions grow by an order of magnitude and $F_1$ drops below $0.1$.
+On Age of Empires, the model itself is large: water-filling cuts $B_{\mi{arc}}$ with its 9\,302
+arcs already at $f = 0.5$, which removes arcs regardless of the heuristic.
+The algorithms of Liss et al.\ lose quality as soon as their row buffers evict, since each lost
+row can remove an arc, a place, or a cardinality from the model.
+With FIFO, OC-DFG keeps $F_1 \ge 0.95$ on four logs only without evictions, OCPN down to
+$5$--$10\,\%$ of $M_H$ on the simulated logs, and TOTeM on no log, since its log cardinalities,
+which count the partners of every object, are largely lost as soon as $B_{\mi{lc}}$ evicts.
 
-The level $\lambda$ is the same for all buffers: the budget is poured into all
-buffers at once, a buffer stops taking memory once it holds its need, and the
-rest is shared equally by the buffers that do not.
-If $M \ge \sum_b \nu_b$, then $\lambda = \max_b \nu_b$, so every buffer holds its
-peak and the run equals the run without evictions.
-The split has no parameter besides $f$, and no buffer loses memory when $f$
-grows.
+\paragraph{At equal capacity, the heuristics with statistics are interchangeable, except LFU.}
+Manual inspection of the curves per log shows that FIFO, LRU, LFU-DA, and the lifecycle heuristic
+differ by at most $1.3$ points on average (Table~\ref{tab:budget}), and their curves cross
+repeatedly.
+For the algorithms of Liss et al., this follows from the rows: since every row is inserted once
+under a fresh key, all four heuristics evict the oldest row and differ only in the object buffer.
+The lifecycle heuristic is the only one that is never worse than FIFO on average and worse on at
+most one log per algorithm.
+It also causes the fewest premature evictions from the object buffers of Liss et al.\ ($15\,\%$,
+$15\,\%$, and $3.5\,\%$ of the evictions for OC-DFG, OCPN, and TOTeM, against $18\,\%$, $20\,\%$,
+and $6.6\,\%$ for FIFO), but this advantage barely reaches the model.
+LFU, in contrast, is worse than FIFO on four or five logs for each algorithm of Liss et al., by
+$3.4$ to $9.2$ points on average: a new object has been inserted only once, so LFU evicts it first,
+and $78$--$79\,\%$ of its evictions from the object buffer are premature.
+For $A_{\mi{ocpt}}$, all differences are within one point.
 
-The split matters since the peaks of the buffers of one algorithm differ by
-orders of magnitude.
-For $A_{\mi{ocpt}}$ on the container logistics log, $B_{\mi{div}}$ peaks at
-36\,811 entries and $B_{\mi{start}}$ at 7.
-A split in proportion to the peaks, $M_b = f \cdot \pi_b$, would shrink every
-buffer by the same factor and leave $B_{\mi{arc}}$, $B_{\mi{start}}$,
-$B_{\mi{end}}$, and $B_{\mi{rel}}$ with one or two entries up to $f = 0.2$,
-although their peaks add up to 109 entries, about 0.2\,\% of $M_{100}$.
-Their entries are the model, so this split mainly measures how the budget is
-divided, not how well a heuristic chooses what to evict.
-Water-filling gives the small buffers their peaks first and lets the heuristics
-compete where memory is actually scarce.
+\paragraph{At equal memory, random replacement wins for three of four algorithms.}
+With twice the capacity, random replacement outperforms FIFO by $4.6$ points for
+$A_{\mi{ocpt}}$, $5.3$ for OC-DFG, and $10.7$ for OCPN, and is on par for TOTeM
+(Figure~\ref{fig:budget}).
+For OCPN, it is even better at equal capacity.
+A row buffer that evicts its oldest rows is a sliding window that forgets all older behavior,
+whereas random replacement keeps a thinning sample of older rows, so infrequent behavior survives
+longer: the recall of the OCPN pairs rises from $0.57$ to $0.65$, at a precision of $0.92$ instead
+of $0.97$.
+For TOTeM, random replacement loses in the event cardinalities and temporal relations (e.g., a
+precision of $0.72$ instead of $0.91$ for the event cardinalities), which outweighs its capacity.
+This comparison counts a statistic as a full entry.
+If statistics are much smaller than the entries they describe, e.g., a counter next to a row, it
+moves towards the comparison at equal capacity.
 
-A heuristic with private buffers pays for them from the same budget.
-FIFO, LRU, LFU, and LFU-DA have the need $2\pi_b$ and reach a run without
-evictions only at $f = 2$, random replacement already at $f = 1$.
-A heuristic therefore only improves on random replacement at a given budget if
-its choice of what to evict makes up for the smaller capacity.
+\paragraph{Guideline.}
+Avoid LFU for object buffers.
+If the bookkeeping of the heuristic competes with the buffers for memory, use random replacement
+for $A_{\mi{ocpt}}$, OC-DFG, and OCPN, and FIFO, LRU, or the lifecycle heuristic for TOTeM.
+If capacity is the limiting factor instead, the choice among FIFO, LRU, LFU-DA, and the lifecycle
+heuristic hardly matters; the lifecycle heuristic is the most consistent of them.
+In any case, the algorithm and the size of the budget matter more than the heuristic.
 
-The histogram of the lifecycle heuristic is the only private buffer whose
-capacity is not tied to the buffer it serves.
-It never needs more than $\eta$ entries, which is usually small.
-The cap of a quarter of the budget prevents it from taking up the whole budget at
-small fractions $f$.
-\todo{Decide whether the cap of $M_b/4$ stays or $c_{\mi{hist}} = \eta$ is
-used throughout.}
-
-Due to the rounding and the lower bound of~$1$, the memory actually used,
-$\mi{mem}(A)$, can differ from $M$.
-We report each run at its actual fraction $\mi{mem}(A) / M_{100}$.
-
-Which buffers the quality depends on is examined separately in
-Section~\ref{sec:evaluation:shapley}.
-
-\subsection{Quality Measures}
-\label{sec:evaluation:measures}
-
-We compare the final model of each run with the offline model of the same
-stream.
-As the stream could continue after its last item, the final model represents
-the model at an arbitrary point in time.
-
-\paragraph{Behavioral quality.}
-We compare the OCPTs by their footprints~\cite{vanDetten2026}, which yield a
-fitness and a precision for the control flow and for the multiplicities.
-Fitness corresponds to recall with the offline model as ground truth.
-For each category, $F_1$ is the harmonic mean of fitness and precision.
-L\"oseke~\cite{Loeseke2025} found that a structural comparison of discovered
-Petri nets is unreliable and suggested a behavioral one.
-The footprints are this behavioral comparison for OCPTs and are our main
-measure.
-
-\paragraph{Structural quality.}
-Following L\"oseke~\cite{Loeseke2025}, we additionally compare the intermediate
-structures with the offline ones, taking the offline structures as ground truth.
-For each component $X \in \{\mi{arc}, \mi{start}, \mi{end}, \mi{rel},
-\mi{con}, \mi{div}, \mi{def}\}$, let $X_{\mi{on}}$ and $X_{\mi{off}}$ be its
-online and offline sets.
-Then
-\[
-  P_X = \frac{|X_{\mi{on}} \cap X_{\mi{off}}|}{|X_{\mi{on}}|}
-  \qquad\text{and}\qquad
-  R_X = \frac{|X_{\mi{on}} \cap X_{\mi{off}}|}{|X_{\mi{off}}|},
-\]
-with $P_X = 1$ if $X_{\mi{on}} = \emptyset$ and $R_X = 1$ if
-$X_{\mi{off}} = \emptyset$.
-As in~\cite{Loeseke2025}, the precision $P$ and the recall $R$ are the means over
-all components, and the structural $F_1$ is their harmonic mean.
-This measure detects errors that the footprints miss when no cut applies and the
-inductive miner falls back to a flower model.
-We omit accuracy, since true negatives would have to be counted among all
-possible pairs, which makes accuracy close to~$1$ for almost any model.
-
-The OCPN of Liss et al.\ has no intermediate structures of its own, so we
-compare the nets themselves, again after L\"oseke~\cite{Loeseke2025}.
-Its offline model is the OCPN of van der Aalst and Berti~\cite{vanderAalst2020}
-as discovered by Ocelescope, with the settings of the streaming algorithm: no
-noise filtering, no fall-throughs, no strict sequence cut, and the same
-threshold for variable arcs.
-For an OCPN, we use two components.
-The pairs are the triples $(\mi{ot}, a, b)$ of an object type and two
-activities such that the net has a path from $a$ to $b$ whose inner nodes are
-places of type $\mi{ot}$ and silent transitions.
-The variable arcs are the pairs $(\mi{ot}, a)$ such that $a$ has a variable arc
-to or from a place of type $\mi{ot}$.
-Unlike for the other models, the unbounded run does not yield the offline model,
-for three reasons.
-First, Liss et al.\ apply the inductive miner to the directly-follows graph of
-each object type, Ocelescope to its flattened log, which holds more information.
-Second, the start and end activities of the OC-DFG of Liss et al.\ are derived
-from its arcs instead of the objects, so the miner works on a different graph.
-Third, Liss et al.\ compute the share of events with a single object of type
-$\mi{ot}$ among the events of $a$ that have objects of type $\mi{ot}$, whereas
-van der Aalst and Berti compute it among all events of $a$.
-The shares coincide if all events of an activity have objects of the same types.
-We report this difference with the results.
-
-\paragraph{Premature evictions.}
-To explain the measures, we also report the fraction of evictions of
-$B_{\mi{obj}}$ that are premature (Definition~\ref{def:premature}).
-
-\subsection{Setup}
-\label{sec:evaluation:setup}
-
-For each log and each heuristic, we run $A_{\mi{ocpt}}$ for the budget fractions
-\[
-  f \in \{0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 1.5, 2\}.
-\]
-The grid is logarithmic since we expect the quality to decrease only once the
-budget is far below the peaks.
-It extends beyond $f = 1$, so that the heuristics with private buffers also reach
-their runs without evictions.
-In each configuration, all buffers use the same heuristic.
-The lifecycle heuristic needs the last activity of an object as its value, so it
-is only applicable to $B_{\mi{obj}}$; in its configuration, the other buffers use
-LRU as in Figure~\ref{fig:ocpt}.
-\todo{Fix $\rho$ for the lifecycle heuristic.}
-Random replacement is repeated with \todo{number} seeds, and we report the mean.
-The logs are \todo{logs}.
-
-By Section~\ref{sec:framework:ocpt}, a run without evictions yields the offline
-model.
-Thus, the curves of random replacement reach $F_1 = 1$ at $f = 1$, and those of
-FIFO, LRU, LFU, and LFU-DA at $f = 2$, which serves as a check of the
-implementation.
-The lifecycle heuristic additionally pays for its histogram and reaches this
-point slightly later.
-
-For each heuristic, we plot $F_1$ against the actual budget fraction on a
-logarithmic axis, with one curve per log.
-Since the fraction is relative to the peaks of each log, the curves of all logs
-share one axis, and their spread shows how much the effect of a heuristic depends
-on the log.
-The further left the drop of the curves, the better the heuristic uses its
-memory.
-
-\subsection{Contribution of the Buffers}
+% ---------------------------------------------------------------------------
+\subsection{Distributing Memory Among the Buffers}
 \label{sec:evaluation:shapley}
 
-The sweep shows how much quality a budget loses, but not which buffers lose it.
-To rank the buffers of an algorithm by how much its quality depends on them, we
-bound some buffers and leave the others unbounded.
-Since the buffers interact, bounding one buffer at a time does not suffice:
-when $B_{\mi{obj}}$ of $A_{\mi{ocpt}}$ evicts an object, the entries of the
-divergence index $B_{\mi{div}}$ that contain it are deleted
-(Section~\ref{sec:framework:ocpt}), so whether bounding $B_{\mi{div}}$ harms the
-model depends on whether $B_{\mi{obj}}$ is bounded as well.
-We therefore split the loss among the buffers by their Shapley values
-(Definition~\ref{def:shapley}), which average the effect of bounding a buffer
-over all combinations of the other buffers.
+\paragraph{Setup.}
+A buffer is \emph{model-sized} if its keys consist only of activities and object types
+($B_{\mi{arc}}$, $B_{\mi{start}}$, $B_{\mi{end}}$, and $B_{\mi{rel}}$ of $A_{\mi{ocpt}}$, and the
+histogram of the lifecycle heuristic).
+It never holds more entries than the model has, and bounding it below its peak removes parts of
+the model regardless of the heuristic.
+All other buffers are \emph{stream-sized}: their keys contain objects or stream positions, so only
+their capacity keeps them from growing with the stream.
+These are $B_{\mi{obj}}$ and $B_{\mi{div}}$ of $A_{\mi{ocpt}}$ and all buffers of Liss et al.
+We treat the stream-sized buffers $N$ of an algorithm as the players of a cooperative game.
+At a level $f$, a coalition $T \subseteq N$ is run with the capacity
+$\max(1, \lfloor f \cdot \pi_b \rfloor)$ for every $B_b \in T$ and unreached capacities for all
+other buffers, and its loss $L_f(T)$ is the drop in $F_1$ compared with the unbounded run.
+Since buffers interact, e.g., through the synchronization of $B_{\mi{obj}}$ and $B_{\mi{div}}$,
+bounding one buffer at a time does not suffice.
+We therefore attribute the loss $L_f(N)$ to the buffers by their Shapley
+values~\cite{Shapley1953}: the value $\varphi_b(f)$ of $B_b$ is its marginal loss, averaged over
+all orders in which the buffers can be bounded.
+The values add up to $L_f(N)$, a buffer whose bound never changes the model has the value~$0$, and
+a negative value means that bounding the buffer reduces the loss caused by the others.
+With at most three players, we compute them exactly from at most seven runs per log, heuristic,
+and level, and average them over $f \in \{0.005, 0.01, 0.02, 0.05, 0.1\}$, the range in which the
+quality drops.
+The heuristics and seeds are those of Section~\ref{sec:evaluation:budget}, with
+$c_{\mi{hist}} = \eta$.
 
-\paragraph{Players.}
-Not every buffer is a sensible player.
-We distinguish the buffers by what their keys are made of.
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{paper_figures/shapley.pdf}
+  \caption{Mean contribution $\bar\varphi_b$ of every stream-sized buffer to the loss of $F_1$
+    over the levels $f \in \{0.005, \dots, 0.1\}$.
+    A marker shows the mean over the heuristics for one log, the line through it the range over
+    the heuristics, and the black bar the mean over all logs.
+    The percentage is the share of the buffer in the summed peaks of the stream-sized buffers,
+    averaged over the logs.}
+  \label{fig:shapley}
+\end{figure}
 
-\begin{definition}[Model-Sized and Stream-Sized Buffers]
-\label{def:sized}
-A buffer $B = (K, V, c, H)$ is \emph{model-sized} if
-$K \subseteq (\Uact \cup \Utype)^k$ for some $k \ge 1$, i.e., its keys consist
-of activities and object types only.
-Otherwise, it is \emph{stream-sized}.
-\end{definition}
+\paragraph{$A_{\mi{ocpt}}$ only needs memory for its objects.}
+If the model-sized buffers keep their peaks, bounding $B_{\mi{obj}}$ and $B_{\mi{div}}$ to at most
+$10\,\%$ of their peaks costs $2.8$ points of footprint $F_1$ on average (at most $11.8$), whereas
+the algorithms of Liss et al.\ lose $27$ to $40$ points (Figure~\ref{fig:shapley}).
+Almost all of this loss is due to $B_{\mi{obj}}$.
+$B_{\mi{div}}$ contributes $0.1$ points, although it takes $61\,\%$ of the memory: its entries are
+only needed again if all their objects recur in one event.
+On Age of Empires, the loss is only $1.2$ points, which confirms that the collapse of
+$A_{\mi{ocpt}}$ on this log in Section~\ref{sec:evaluation:budget} stems from bounding the
+model-sized $B_{\mi{arc}}$.
 
-On a stream $S$ with the activities $\mi{Act}(S)$ and the object types
-$\mi{Types}(S)$, a model-sized buffer never holds more than
-$(|\mi{Act}(S)| + |\mi{Types}(S)|)^k$ entries, however long $S$ is.
-For $A_{\mi{ocpt}}$, $B_{\mi{arc}}$, $B_{\mi{start}}$, $B_{\mi{end}}$, and
-$B_{\mi{rel}}$ are model-sized, and so is the histogram $P_{\mi{hist}}$ of the
-lifecycle heuristic.
-The keys of a stream-sized buffer contain objects, events, or positions of the
-stream, so it can grow with every item: $B_{\mi{obj}}$ and $B_{\mi{div}}$ of
-$A_{\mi{ocpt}}$, and all buffers of the algorithms of Liss et
-al.~\cite{Liss2025}, which store one row per observation and derive the model
-from these rows.
-The players are the stream-sized buffers, for three reasons.
+\paragraph{The algorithms of Liss et al.\ need memory for the rows that define the control flow.}
+For OC-DFG and OCPN, $B_{\mi{arc}}$ contributes most ($28$ and $26$ points), followed by
+$B_{\mi{ea}}$ for OCPN ($9$ points).
+The object buffer contributes less, but it is cheap: for OC-DFG, it causes $29\,\%$ of the loss with
+$10\,\%$ of the memory.
+For TOTeM, $B_{\mi{lc}}$ contributes most ($14$ points), then $B_{\mi{ec}}$ ($9$) and
+$B_{\mi{life}}$ ($4$).
+The contributions vary strongly between the logs: on the two real-life logs, $B_{\mi{arc}}$
+alone costs $50$ to $66$ points for OCPN.
+The interactions are mostly negative, i.e., the losses of two bounded buffers overlap: an arc is
+missing whether its row was evicted or its object was evicted prematurely.
+On Angular, bounding $B_{\mi{life}}$ even restores the log cardinalities that bounding
+$B_{\mi{lc}}$ alone loses, so the quality of TOTeM is not monotone in the capacities.
 
-\begin{enumerate}
-  \item \emph{Only stream-sized buffers have to be bounded.}
-        A streaming algorithm must process an unbounded stream in bounded
-        memory.
-        A model-sized buffer is bounded by the activities and object types alone
-        and holds at most as many entries as the model it produces, which any
-        discovery algorithm has to keep.
-        A stream-sized buffer, in contrast, grows with the objects and events of
-        the stream, and only its capacity keeps the memory bounded.
-        The question of how much memory a buffer needs, and which heuristic uses
-        it best, thus only arises for stream-sized buffers.
-  \item \emph{Bounding a model-sized buffer has a foregone result.}
-        The entries of $B_{\mi{arc}}$, $B_{\mi{start}}$, $B_{\mi{end}}$, and
-        $B_{\mi{rel}}$ are the elements of the model of $A_{\mi{ocpt}}$.
-        Let $m_b$ be the number of entries of $B_b$ at the end of the run
-        without evictions.
-        With a capacity $c_b < m_b$, at least $m_b - c_b$ of these elements are
-        missing from the final model, whichever heuristic the buffer uses and
-        whatever the stream looks like.
-        The loss then mainly reflects the size of the component and its weight
-        in the quality measure, not the behaviour of the algorithm.
-        For a stream-sized buffer, the effect of an eviction is open: the
-        eviction of an object from $B_{\mi{obj}}$ only causes an error if it is
-        premature (Proposition~\ref{prop:exact}), and the eviction of a row of
-        Liss et al.\ only changes the model if the remaining rows no longer
-        yield the same elements.
-        Holding the model is thus not the criterion: the buffers of Liss et
-        al.\ hold the model, but are stream-sized and evict with an open result.
-  \item \emph{Model-sized buffers take negligible memory.}
-        On the container logistics log, the four model-sized buffers of
-        $A_{\mi{ocpt}}$ peak at 109 entries together, while $B_{\mi{obj}}$ and
-        $B_{\mi{div}}$ peak at 13\,882 and 36\,811 entries.
-        Bounding the model-sized buffers would save almost no memory.
-\end{enumerate}
+\paragraph{Heuristics mainly change the contribution of the object buffer.}
+The contributions of the row buffers hardly depend on the heuristic, as expected from
+Section~\ref{sec:evaluation:budget}.
+The contribution of the object buffer is two to three times as large with LFU as with FIFO, and
+lowest with the lifecycle heuristic for $A_{\mi{ocpt}}$, OC-DFG, and OCPN ($1.1$, $8.0$, and $1.7$
+points against $2.2$, $10.1$, and $2.7$ for FIFO).
+The lifecycle heuristic thus helps where it applies, but for Liss et al. algorithms, the object buffer causes only a small part of the loss.
 
-The model-sized buffers therefore keep a capacity that they never reach, in
-every run of the game.
+\paragraph{Guideline.}
+Never bound the model-sized buffers below their peak; they are small on most logs, but not on all.
+For $A_{\mi{ocpt}}$, give the majority of remaining memory to $B_{\mi{obj}}$ and restrict $B_{\mi{div}}$ more, instead of splitting the memory equally as water-filling does.
+For the algorithms of Liss et al., keep the object buffer at its peak, since it is small, and give the rest to the rows that define the model: arcs for OC-DFG and OCPN, log cardinalities for TOTeM.
 
-\paragraph{The game.}
-Every player is lowered relative to its own peak, so the budget split of
-Definition~\ref{def:budget} plays no role, and the levels are comparable across
-buffers and logs.
-Let $q(A, S)$ be the quality of the final model of a run of $A$ on $S$, i.e., the
-footprint $F_1$ of the control flow for $A_{\mi{ocpt}}$ and the structural $F_1$
-for the other algorithms (Section~\ref{sec:evaluation:measures}).
-
-\begin{definition}[Loss Game]
-\label{def:loss-game}
-Let $A$ be a streaming algorithm, $S$ a stream, $H_1, \dots, H_n$ the
-heuristics of the buffers $B_1, \dots, B_n$ of $A$, with the peaks
-$\pi_1, \dots, \pi_n$ on $S$, and $0 < f \le 1$ a level.
-Let $N$ be the set of the stream-sized buffers of $A$.
-For a coalition $T \subseteq N$, let $A^f_T$ be $A$ in which every
-$B_b \in T$ has the capacity
-\[
-  c_b = \max(1, \lfloor f \cdot \pi_b \rfloor)
-\]
-and every other buffer has a capacity that it never reaches on $S$, all with
-their heuristics $H_b$.
-The private buffers of $H_b$ have the capacity $c_b$, except for the histogram
-of the lifecycle heuristic, which has the capacity $\eta$.
-The \emph{loss} of $T$ at $f$ is
-\[
-  L_f(T) = q(A^f_\emptyset, S) - q(A^f_T, S).
-\]
-The \emph{contribution} of $B_b \in N$ at $f$ is its Shapley value
-$\varphi_b(f) = \varphi_{B_b}(L_f)$ in the game $(N, L_f)$.
-\end{definition}
-
-A buffer is bounded together with the private buffers of its heuristic, so a
-heuristic with statistics is a part of the buffer it serves, not a player of its
-own.
-The histogram is model-sized and therefore not bounded.
-$A^f_\emptyset$ never evicts, so $L_f(\emptyset) = 0$, and $(N, L_f)$ is a
-cooperative game.
-By the efficiency of the Shapley value,
-\[
-  \sum_{B_b \in N} \varphi_b(f) = L_f(N),
-\]
-the loss when all stream-sized buffers keep a fraction $f$ of their peaks.
-A buffer whose bound never changes the model has $\varphi_b(f) = 0$.
-Contributions can be negative if bounding a buffer improves the model, for
-instance when evictions remove false entries that other evictions caused.
-
-\paragraph{Interactions.}
-The Shapley value shares the effect of an interaction equally among the buffers
-involved, so the contributions do not show it.
-Since the algorithms have at most three players, we also report the
-\emph{interaction} of every pair of players,
-\[
-  I_f(a, b) = L_f(\{B_a, B_b\}) - L_f(\{B_a\}) - L_f(\{B_b\}).
-\]
-If $I_f(a, b) > 0$, bounding both buffers costs more than the sum of bounding
-each, e.g., because the evictions of one make the evictions of the other
-premature.
-If $I_f(a, b) < 0$, the losses overlap or one bound mitigates the other, as can
-be expected for $B_{\mi{obj}}$ and $B_{\mi{div}}$ of $A_{\mi{ocpt}}$, where an
-eviction from $B_{\mi{obj}}$ also removes entries from $B_{\mi{div}}$.
-For two players, $\varphi_a(f) = L_f(\{B_a\}) + I_f(a, b)/2$.
-
-\paragraph{Mean over the levels.}
-A contribution belongs to one level: at a high level, no buffer evicts much and
-all contributions are close to~$0$, while at a low one, the buffers whose
-working set is far below their peak dominate.
-To rank the buffers of an algorithm independently of a single level, we average
-the game over several levels.
-
-\begin{definition}[Mean Loss Game]
-\label{def:mean-loss-game}
-Let $A$, $S$, $H_1, \dots, H_n$, and $N$ be as in
-Definition~\ref{def:loss-game}, and let $F \subseteq (0, 1]$ be a nonempty
-finite set of levels.
-The \emph{mean loss} of a coalition $T \subseteq N$ is
-\[
-  \bar{L}(T) = \frac{1}{|F|} \sum_{f \in F} L_f(T),
-\]
-and the \emph{mean contribution} of $B_b \in N$ is its Shapley value
-$\bar{\varphi}_b = \varphi_{B_b}(\bar{L})$ in the game $(N, \bar{L})$.
-\end{definition}
-
-Since the Shapley value is linear in the game,
-\[
-  \bar{\varphi}_b = \frac{1}{|F|} \sum_{f \in F} \varphi_b(f),
-\]
-so the mean contributions follow from the games at the single levels without
-further runs.
-By efficiency, they add up to $\bar{L}(N)$.
-If the levels of $F$ are spaced evenly on a logarithmic scale, $\bar{L}(N)$
-approximates the area between the quality of the unbounded run and the curve of
-$q(A^f_N, S)$ over $f$ on a logarithmic axis, divided by the width of the range.
-The mean contribution of a buffer is thus its share of the quality that is lost
-over $F$.
-The mean interaction $\bar{I}(a, b)$ is the mean of $I_f(a, b)$ over $F$.
-Levels at which no buffer evicts add $0$ to every mean contribution, but dilute
-it, so $F$ should cover the range in which the quality drops.
+% ---------------------------------------------------------------------------
+\subsection{Event Processing Times}
+\label{sec:evaluation:time}
 
 \paragraph{Setup.}
-The algorithms have two or three stream-sized buffers, so we compute the Shapley
-values exactly, which takes at most $2^3 - 1 = 7$ bounded runs per log,
-heuristic, and level.
-We use the levels $F = $ \todo{e.g., $\{0.005, 0.01, 0.02, 0.05, 0.1\}$},
-roughly evenly spaced on a logarithmic scale.
-For random replacement, $q(A^f_T, S)$ is the mean over the seeds, so the Shapley
-values are computed from mean qualities.
+A heuristic must not only choose well but also fast: a stream that arrives faster than it is
+processed has to be buffered or dropped.
+For every log, algorithm, and heuristic, we fix one configuration in which all algorithms evict
+continuously and make errors on most logs: $f = 0.1$ of $M_H$
+(Section~\ref{sec:evaluation:budget}).
+All heuristics then have the same capacities, so the times differ mainly by the work of the
+heuristics.
+We time $\mi{upd}$ for every event with a monotonic nanosecond clock, without any monitoring, on a
+stream that is fully loaded into memory, and also time the unbounded run as a reference without
+evictions.
+We measure boxplot statistics of per event processing times.
+Since the model emission is not time critical in a high throughput scenario, we omit it from this analysis.
+\todo{Logs: all six}
 
-To rank the buffers of each algorithm, we plot the mean contributions
-$\bar{\varphi}_b$ as a beeswarm: one row per stream-sized buffer, ordered by the
-mean of $|\bar{\varphi}_b|$ over all logs and heuristics, and one point per log
-and heuristic.
-A buffer whose points lie far from~$0$ for all logs and heuristics matters for
-the algorithm as such; one with a few outlying points matters only for some logs
-or heuristics.
-The mean interactions $\bar{I}(a, b)$ are given in a table per algorithm, and
-$\varphi_b(f)$ per buffer, log, heuristic, and level in the appendix.
-A shift of the contributions between heuristics shows where a heuristic makes a
-difference, e.g., whether the lifecycle heuristic reduces
-$\bar{\varphi}_{\mi{obj}}$ while leaving $\bar{\varphi}_{\mi{div}}$ unchanged.
+\todo{Results: boxplots per algorithm and OCEL and one paragraph of findings.}
+
+\paragraph{Guideline.}
+\todo{After the experiment.}
