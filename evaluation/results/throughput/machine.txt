@@ -1,0 +1,1 @@
+Apple M4, 4 performance and 6 efficiency cores, 24 GB RAM, Python 3.11.15
