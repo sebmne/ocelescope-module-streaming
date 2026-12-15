@@ -19,7 +19,7 @@ of a coalition is the mean over the seeds.
 import time
 from collections.abc import Hashable, Iterator, Mapping, Sequence
 from itertools import combinations
-from math import factorial, floor, inf
+from math import factorial, floor
 from statistics import fmean
 from typing import TypeVar
 
@@ -90,7 +90,7 @@ def coalition_buffers(
     return {
         spec.name: BufferConfig(
             capacity=level_capacity(peaks[spec.name], level) if spec.name in coalition else NEVER_EVICTS,
-            heuristic=budgeted(heuristic_for(spec, heuristic, fallback), inf, facts),
+            heuristic=budgeted(heuristic_for(spec, heuristic, fallback), facts),
         )
         for spec in specs
     }

@@ -18,7 +18,11 @@ algorithm A and a heuristic H that serves all buffers of A. For every workpiece:
 3. **Budgeted runs.** For every budget fraction f, the budget M = f · M_H is split over the buffers
    by water-filling: every buffer gets M_b = min(need_b, λ), with the highest level λ at which the
    budgets add up to at most M. Small buffers thus get their peaks first, and the large ones share
-   the rest equally. The capacity of a buffer is the largest whose memory fits into M_b. A runs on
+   the rest equally. The histogram of the lifecycle heuristic, whose capacity is a parameter of
+   the heuristic, takes part in the water-filling on its own (its need is all η pairs) and gets
+   the largest capacity that fits into its budget. The capacity of a buffer is the largest whose
+   memory, including all private buffers, fits into the budgets of the buffer and its histogram;
+   for every other heuristic, that is its own budget M_b. A runs on
    S, and its final model is compared with that of the unbounded run. At f = 1 nothing is evicted,
    for every heuristic, so every score is 1.
 4. **Timed runs.** Every budgeted run is repeated without monitors, and upd is timed for every
@@ -142,7 +146,7 @@ recall = runs.filter(pl.col("run") == "budgeted", pl.col("measure") == "structur
 - **A new log:** add it to `data/event_logs.json`.
 - **A new heuristic:** register it in the framework (`register_heuristic`). Its memory is read from
   its buffers, so the budget needs nothing else. If one of its private buffers has a capacity of
-  its own, add a rule with `budget.register_budget_rule`.
+  its own, declare it as a `budget.PrivateShare` with `budget.register_private_share`.
 - **A new algorithm:** register it in the framework (`register_algorithm`) and register a `Target`
   for its key in `streaming_evaluation/targets/`: what to observe after a run and the comparison.
   An offline miner in `tests/oracles/` checks its unbounded run. Algorithms with the same kind of model can share a target.

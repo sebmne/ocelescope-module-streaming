@@ -74,7 +74,7 @@ of each entry is relative to `base_path` (`event_logs`), which is relative to th
 | `order-management` | `order_management.db` | yes |
 | `procure-to-pay` | `procure_to_pay.db` | yes |
 | `hinge` | `hinge.db` | yes |
-| `age-of-empires` | `age_of_empires_10.db` | **no**: 10 matches of the [Age of Empires log](https://doi.org/10.5281/zenodo.13365584) |
+| `age-of-empires` | `age_of_empires_10.db` | **no**: the [Age of Empires log](https://doi.org/10.5281/zenodo.13365584) (10 matches) |
 | `angular` | `angular.db` | **no**: the [Angular GitHub commits log](https://doi.org/10.5281/zenodo.8430332) |
 
 The last two are not in the repository (see `.gitignore`). To add them, download the OCEL 2.0 files

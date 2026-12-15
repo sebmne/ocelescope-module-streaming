@@ -11,6 +11,7 @@ from streaming_evaluation.budget import (
     largest_capacity,
     memory_of,
     need_of,
+    needs,
     reference_memory,
     water_level,
 )
@@ -59,18 +60,36 @@ def test_buffers_the_heuristic_cannot_serve_use_the_fallback() -> None:
     assert allocation.buffers["arcs"].heuristic == LRU
 
 
-def test_the_histogram_gets_all_pairs_or_a_quarter_of_the_budget() -> None:
+def test_the_histogram_is_a_participant_of_its_own() -> None:
     lifecycle = HeuristicConfig(name="lifecycle")
-    # M_H = 2 * 1000 + 2 * 7 + 2 = 2016 and M = 1001; the arcs hold their need 2, the objects get 999.
-    large = allocate(LissOCDFG.buffer_specs, lifecycle, LRU, {"objects": 1000, "arcs": 1}, 1001 / 2016, FACTS)
+    peaks = {"objects": 1000, "arcs": 1}
+    # The objects need 2 * 1000 for B and P_last, the histogram 2 * 7, and the arcs 2: M_H = 2016.
+    assert needs(LissOCDFG.buffer_specs, lifecycle, LRU, peaks, FACTS) == {
+        "objects": 2000,
+        "objects/histogram": 14,
+        "arcs": 2,
+    }
+    # M = 1016: the arcs and the histogram hold their needs, the objects get the remaining 1000.
+    large = allocate(LissOCDFG.buffer_specs, lifecycle, LRU, peaks, 1016 / 2016, FACTS)
     assert large.buffers["objects"].heuristic.params["c_hist"] == 7
-    # 2c + 2 * 7 <= 999
-    assert large.buffers["objects"].capacity == 492
-    # M_H = 2 * 20 + 2 * 7 + 2 = 56 and M = 21: the objects get 19, and the histogram a quarter of it.
-    small = allocate(LissOCDFG.buffer_specs, lifecycle, LRU, {"objects": 20, "arcs": 1}, 21 / 56, FACTS)
+    assert large.buffers["objects"].capacity == 500
+    # M = 21: the arcs hold 2, and the objects and the histogram share 19 at the level 9.5. The histogram gets the
+    # largest capacity within 9.5 (4), and the objects the largest with 2c + 2 * 4 <= 19.
+    small = allocate(LissOCDFG.buffer_specs, lifecycle, LRU, peaks, 21 / 2016, FACTS)
+    assert small.budgets == pytest.approx({"objects": 9.5, "objects/histogram": 9.5, "arcs": 2})
     assert small.buffers["objects"].heuristic.params["c_hist"] == 4
-    # 2c + 2 * 4 <= 19
     assert small.buffers["objects"].capacity == 5
+
+
+@pytest.mark.parametrize("peak", [3, 7, 1000])
+def test_the_histogram_holds_all_pairs_at_the_full_budget(peak: int) -> None:
+    # Also when the served buffer holds fewer objects than there are pairs.
+    lifecycle = HeuristicConfig(name="lifecycle")
+    peaks = {"objects": peak, "arcs": 1}
+    allocation = allocate(LissOCDFG.buffer_specs, lifecycle, LRU, peaks, 1.0, FACTS)
+    assert allocation.buffers["objects"].heuristic.params["c_hist"] == 7
+    assert allocation.buffers["objects"].capacity == peak
+    assert sum(allocation.budgets.values()) == allocation.reference
 
 
 @pytest.mark.parametrize(

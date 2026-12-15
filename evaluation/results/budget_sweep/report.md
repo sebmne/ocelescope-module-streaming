@@ -1,6 +1,6 @@
 # Evaluation: budget_sweep
 
-Generated 2026-12-11 17:08 UTC from commit(s) a9b7b71+dirty.
+Generated 2026-12-15 12:55 UTC from commit(s) a9b7b71+dirty, 7100d61+dirty.
 
 - Logs: age-of-empires, angular, container-logistics, hinge, order-management, procure-to-pay
 - Heuristics: FIFO, LRU, LFU, LFU-DA, Random, Lifecycle
@@ -75,7 +75,7 @@ Smallest memory relative to M_H with Footprint F1 (control flow) ≥ 0.95:
 | LFU | 1 | 0.1 | 0.00998 | 0.02 | 0.02 | 0.00996 |
 | LFU-DA | 1 | 0.1 | 0.05 | 0.00498 | 0.02 | 0.00996 |
 | Random | 1 | 0.1 | 1 | 0.00498 | 0.00993 | 0.00996 |
-| Lifecycle | 1 | 0.1 | 0.02 | 0.005 | 0.01 | 0.00995 |
+| Lifecycle | 1 | 0.1 | 0.02 | 0.005 | 0.02 | 0.00995 |
 
 Footprint precision (control flow) / Footprint fitness (control flow) of the budgeted runs at the budget f · M_H (mean over the seeds of a randomized heuristic):
 
@@ -111,12 +111,12 @@ Footprint precision (control flow) / Footprint fitness (control flow) of the bud
 | Random | hinge | 1.000 / 0.996 | 1.000 / 0.979 | 1.000 / 0.965 |
 | Random | order-management | 0.986 / 1.000 | 0.971 / 0.989 | 1.000 / 0.726 |
 | Random | procure-to-pay | 0.976 / 0.985 | 0.956 / 0.970 | 0.933 / 0.891 |
-| Lifecycle | age-of-empires | 1.000 / 0.052 | 1.000 / 0.002 | 1.000 / 0.001 |
-| Lifecycle | angular | 1.000 / 1.000 | 1.000 / 0.025 | 1.000 / 0.009 |
+| Lifecycle | age-of-empires | 1.000 / 0.053 | 1.000 / 0.001 | 1.000 / 0.001 |
+| Lifecycle | angular | 1.000 / 1.000 | 1.000 / 0.027 | 1.000 / 0.018 |
 | Lifecycle | container-logistics | 1.000 / 1.000 | 0.917 / 0.902 | 0.917 / 0.902 |
 | Lifecycle | hinge | 1.000 / 1.000 | 1.000 / 0.971 | 1.000 / 0.926 |
-| Lifecycle | order-management | 0.964 / 1.000 | 1.000 / 0.968 | 1.000 / 0.715 |
-| Lifecycle | procure-to-pay | 1.000 / 1.000 | 1.000 / 0.963 | 0.918 / 0.827 |
+| Lifecycle | order-management | 0.964 / 1.000 | 1.000 / 0.870 | 1.000 / 0.464 |
+| Lifecycle | procure-to-pay | 1.000 / 1.000 | 1.000 / 0.963 | 0.892 / 0.716 |
 
 ### Footprint F1 (multiplicity)
 
@@ -141,7 +141,7 @@ Smallest memory relative to M_H with Footprint F1 (multiplicity) ≥ 0.95:
 | LFU | 0.5 | 0.05 | 0.00498 | 0.00498 | 0.00993 | 0.0049 |
 | LFU-DA | 0.5 | 0.1 | 0.00498 | 0.00498 | 0.00493 | 0.0049 |
 | Random | 0.5 | 0.05 | 0.00498 | 0.00498 | 0.00493 | 0.0049 |
-| Lifecycle | 0.5 | 0.1 | 0.00498 | 0.005 | 0.005 | 0.0049 |
+| Lifecycle | 1 | 0.1 | 0.005 | 0.005 | 0.00995 | 0.00995 |
 
 Footprint precision (multiplicity) / Footprint fitness (multiplicity) of the budgeted runs at the budget f · M_H (mean over the seeds of a randomized heuristic):
 
@@ -177,12 +177,12 @@ Footprint precision (multiplicity) / Footprint fitness (multiplicity) of the bud
 | Random | hinge | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 1.000 |
 | Random | order-management | 0.994 / 1.000 | 0.988 / 0.997 | 1.000 / 0.954 |
 | Random | procure-to-pay | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 0.990 |
-| Lifecycle | age-of-empires | 1.000 / 0.519 | 1.000 / 0.084 | 1.000 / 0.049 |
-| Lifecycle | angular | 1.000 / 1.000 | 1.000 / 0.466 | 1.000 / 0.307 |
+| Lifecycle | age-of-empires | 1.000 / 0.438 | 0.967 / 0.074 | 0.988 / 0.044 |
+| Lifecycle | angular | 1.000 / 1.000 | 1.000 / 0.466 | 1.000 / 0.289 |
 | Lifecycle | container-logistics | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 1.000 |
 | Lifecycle | hinge | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 0.962 |
-| Lifecycle | order-management | 0.985 / 1.000 | 1.000 / 1.000 | 1.000 / 0.948 |
-| Lifecycle | procure-to-pay | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 0.984 |
+| Lifecycle | order-management | 0.985 / 1.000 | 1.000 / 0.970 | 0.945 / 0.798 |
+| Lifecycle | procure-to-pay | 1.000 / 1.000 | 1.000 / 1.000 | 0.864 / 0.872 |
 
 ### Structural F1
 
@@ -243,12 +243,12 @@ Structural precision / Structural recall of the budgeted runs at the budget f ·
 | Random | hinge | 0.971 / 0.981 | 0.962 / 0.933 | 0.954 / 0.894 |
 | Random | order-management | 0.857 / 0.946 | 0.803 / 0.830 | 0.817 / 0.762 |
 | Random | procure-to-pay | 0.924 / 0.971 | 0.909 / 0.943 | 0.904 / 0.883 |
-| Lifecycle | age-of-empires | 0.950 / 0.701 | 0.879 / 0.088 | 0.859 / 0.052 |
-| Lifecycle | angular | 0.910 / 0.894 | 0.798 / 0.455 | 0.824 / 0.297 |
-| Lifecycle | container-logistics | 1.000 / 1.000 | 0.939 / 0.939 | 0.908 / 0.897 |
+| Lifecycle | age-of-empires | 0.989 / 0.601 | 0.874 / 0.083 | 0.871 / 0.046 |
+| Lifecycle | angular | 0.910 / 0.895 | 0.798 / 0.424 | 0.831 / 0.278 |
+| Lifecycle | container-logistics | 1.000 / 1.000 | 0.939 / 0.939 | 0.918 / 0.911 |
 | Lifecycle | hinge | 1.000 / 1.000 | 0.968 / 0.936 | 0.964 / 0.869 |
-| Lifecycle | order-management | 0.914 / 0.936 | 0.832 / 0.830 | 0.848 / 0.770 |
-| Lifecycle | procure-to-pay | 1.000 / 1.000 | 0.943 / 0.952 | 0.943 / 0.875 |
+| Lifecycle | order-management | 0.914 / 0.936 | 0.818 / 0.828 | 0.704 / 0.660 |
+| Lifecycle | procure-to-pay | 1.000 / 1.000 | 0.943 / 0.952 | 0.758 / 0.748 |
 
 ## OC-DFG (Liss) (OC-DFG)
 
@@ -322,12 +322,12 @@ Structural precision / Structural recall of the budgeted runs at the budget f ·
 | Random | hinge | 0.854 / 0.915 | 0.840 / 0.455 | 0.846 / 0.362 |
 | Random | order-management | 0.783 / 0.897 | 0.570 / 0.476 | 0.522 / 0.280 |
 | Random | procure-to-pay | 0.809 / 0.975 | 0.807 / 0.839 | 0.760 / 0.662 |
-| Lifecycle | age-of-empires | 0.729 / 0.314 | 0.615 / 0.093 | 0.565 / 0.056 |
-| Lifecycle | angular | 0.803 / 0.358 | 0.796 / 0.308 | 0.759 / 0.289 |
+| Lifecycle | age-of-empires | 0.729 / 0.314 | 0.561 / 0.058 | 0.472 / 0.030 |
+| Lifecycle | angular | 0.803 / 0.358 | 0.796 / 0.308 | 0.759 / 0.288 |
 | Lifecycle | container-logistics | 0.905 / 0.875 | 0.794 / 0.746 | 0.667 / 0.471 |
 | Lifecycle | hinge | 0.918 / 0.902 | 0.889 / 0.389 | 0.867 / 0.345 |
 | Lifecycle | order-management | 0.952 / 0.905 | 0.578 / 0.279 | 0.578 / 0.233 |
-| Lifecycle | procure-to-pay | 1.000 / 1.000 | 0.958 / 0.858 | 0.833 / 0.591 |
+| Lifecycle | procure-to-pay | 1.000 / 1.000 | 0.905 / 0.713 | 0.857 / 0.581 |
 
 ## OCPN (Liss) (OCPN)
 
@@ -401,12 +401,12 @@ Structural precision / Structural recall of the budgeted runs at the budget f ·
 | Random | hinge | 0.965 / 0.986 | 0.985 / 0.752 | 0.990 / 0.640 |
 | Random | order-management | 0.996 / 1.000 | 0.997 / 0.883 | 1.000 / 0.576 |
 | Random | procure-to-pay | 0.978 / 1.000 | 0.826 / 0.755 | 0.756 / 0.564 |
-| Lifecycle | age-of-empires | 1.000 / 0.237 | 0.875 / 0.144 | 0.786 / 0.064 |
+| Lifecycle | age-of-empires | 1.000 / 0.237 | 0.875 / 0.142 | 0.786 / 0.063 |
 | Lifecycle | angular | 1.000 / 0.121 | 1.000 / 0.087 | 1.000 / 0.092 |
 | Lifecycle | container-logistics | 0.953 / 0.980 | 0.973 / 0.683 | 0.931 / 0.310 |
 | Lifecycle | hinge | 1.000 / 1.000 | 1.000 / 0.646 | 1.000 / 0.631 |
 | Lifecycle | order-management | 1.000 / 1.000 | 1.000 / 0.628 | 1.000 / 0.452 |
-| Lifecycle | procure-to-pay | 1.000 / 1.000 | 0.833 / 0.705 | 0.723 / 0.523 |
+| Lifecycle | procure-to-pay | 1.000 / 1.000 | 0.833 / 0.705 | 0.750 / 0.523 |
 
 ## TOTeM (Liss) (TOTeM)
 
@@ -480,12 +480,12 @@ Structural precision / Structural recall of the budgeted runs at the budget f ·
 | Random | hinge | 0.738 / 0.721 | 0.695 / 0.563 | 0.698 / 0.468 |
 | Random | order-management | 0.815 / 0.815 | 0.660 / 0.660 | 0.668 / 0.668 |
 | Random | procure-to-pay | 0.625 / 0.625 | 0.620 / 0.620 | 0.601 / 0.577 |
-| Lifecycle | age-of-empires | 0.789 / 0.652 | 0.711 / 0.300 | 0.678 / 0.223 |
+| Lifecycle | age-of-empires | 0.789 / 0.652 | 0.709 / 0.288 | 0.700 / 0.181 |
 | Lifecycle | angular | 0.800 / 0.800 | 0.800 / 0.800 | 0.800 / 0.800 |
 | Lifecycle | container-logistics | 0.878 / 0.878 | 0.767 / 0.767 | 0.738 / 0.678 |
-| Lifecycle | hinge | 0.828 / 0.809 | 0.833 / 0.536 | 0.814 / 0.524 |
-| Lifecycle | order-management | 0.908 / 0.908 | 0.815 / 0.815 | 0.812 / 0.544 |
-| Lifecycle | procure-to-pay | 0.842 / 0.842 | 0.809 / 0.758 | 0.711 / 0.555 |
+| Lifecycle | hinge | 0.831 / 0.812 | 0.843 / 0.542 | 0.790 / 0.509 |
+| Lifecycle | order-management | 0.908 / 0.908 | 0.808 / 0.808 | 0.812 / 0.544 |
+| Lifecycle | procure-to-pay | 0.842 / 0.842 | 0.800 / 0.750 | 0.733 / 0.571 |
 
 ## Processing time per event
 
