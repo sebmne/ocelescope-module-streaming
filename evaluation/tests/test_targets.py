@@ -70,7 +70,7 @@ def test_evictions_are_measured(monkeypatch: pytest.MonkeyPatch) -> None:
     buffers["obj"] = BufferConfig(capacity=4, heuristic=lru)
     reference = compute_baseline(stream, spec).reference
     measures, peaks = evaluate(create(spec, buffers), stream, target, reference)
-    # Example "Bounded Run": o2 is evicted prematurely, which adds the false start activity pay.
+    # The bounded example run: o2 is evicted prematurely, which adds the false start activity pay.
     assert measures["evictions.obj"] == 3 and measures["premature.obj"] == 1
     assert measures["precision.starts"] == 0.5 and measures["recall.starts"] == 1
     assert peaks["obj"] == 4

@@ -1,4 +1,4 @@
-"""Memory budgets (paper, Definitions "Memory" and "Budgeted Configuration").
+"""Memory budgets.
 
 The memory of a buffer is its capacity plus the memory of the private buffers of its heuristic. The
 need of a buffer is the memory it takes to hold its peak in the run without evictions, with the
@@ -41,7 +41,7 @@ class StreamFacts:
 
     Attributes:
         type_activity_pairs: The number of distinct pairs of an object type and an activity of an
-            event (eta in the paper).
+            event (eta).
     """
 
     type_activity_pairs: int

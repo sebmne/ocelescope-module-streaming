@@ -1,7 +1,7 @@
-"""The contribution of the buffers to the loss of quality (paper, Definition "Loss Game").
+"""The contribution of the buffers to the loss of quality (the loss game).
 
-For a workpiece (S, A, H) and a level f, the players N are the stream-sized buffers of A (paper,
-Definition "Model-Sized and Stream-Sized Buffers"). A coalition T is bounded: every buffer B_b in T
+For a workpiece (S, A, H) and a level f, the players N are the stream-sized buffers of A (those
+whose `BufferSpec.model_sized` is false). A coalition T is bounded: every buffer B_b in T
 gets the capacity c_b = max(1, floor(f * pi_b)) relative to its own peak pi_b, together with the
 private buffers of its heuristic; the histogram of the lifecycle heuristic is model-sized and gets
 eta. All other buffers, and all model-sized ones, have a capacity they never reach. The loss of T is

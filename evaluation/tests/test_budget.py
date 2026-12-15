@@ -24,7 +24,7 @@ FACTS = StreamFacts(type_activity_pairs=7)
     [("random", 10), ("fifo", 20), ("lru", 20), ("lfu", 20), ("lfu_da", 20)],
 )
 def test_memory_of_the_cache_heuristics(name: str, expected: int) -> None:
-    # Definition "Memory": the capacity plus a private buffer of the same capacity, except for random.
+    # The memory: the capacity plus a private buffer of the same capacity, except for random.
     assert memory_of(HeuristicConfig(name=name), 10) == expected
 
 

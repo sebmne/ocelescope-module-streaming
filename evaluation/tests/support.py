@@ -1,4 +1,4 @@
-"""Shared test data: the running example of the paper, random streams and the bundled log."""
+"""Shared test data: the running example S_ex, random streams and the bundled log."""
 
 import random
 from pathlib import Path
@@ -13,7 +13,7 @@ ORDER, ITEM = "order", "item"
 
 
 def running_example() -> list[StreamItem]:
-    """S_ex of the paper (Example "Running Example"), with timestamp i for item i."""
+    """The running example S_ex, with timestamp i for item i."""
     spec = [
         ("place", ["o1", "i1"]),
         ("place", ["o2", "i2"]),

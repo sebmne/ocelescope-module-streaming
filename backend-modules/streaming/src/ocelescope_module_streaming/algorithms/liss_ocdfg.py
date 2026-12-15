@@ -13,13 +13,13 @@ arc buffer forgets old behaviour.
 
 The OC-DFG groups the rows per arc and object type. The arc frequency is the number of rows, so it
 is bounded by the capacity of the arc buffer. The start activities are the targets of the rows
-without a source. The paper does not define further start and end activities, so they follow the
+without a source. Liss et al. do not define further start and end activities, so they follow the
 implementation of Liss et al.: activities without an incoming (outgoing) arc are start (end)
 activities, and so is the most frequent activity of a cycle that no arc enters (leaves) and that
 has no start (end) activity yet. This is the same as adding a start (end) activity to each strongly
 connected component that no arc enters (leaves), if it has none. Unlike their implementation, this
 also covers components without a cycle through all their activities, and it takes linear time.
-Arcs are kept if their source is no longer the target of a row, as in the paper.
+Arcs are kept if their source is no longer the target of a row, as Liss et al. define it.
 
 The rows also hold the frequencies and durations with which Liss et al. annotate the OC-DFG, but
 Ocelescope's OC-DFG has no fields for them, so they are not part of the model.

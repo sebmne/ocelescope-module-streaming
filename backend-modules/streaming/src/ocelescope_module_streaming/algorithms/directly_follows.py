@@ -1,7 +1,6 @@
-"""Our streaming directly-follows algorithm A_df (Example "Streaming Directly-Follows Algorithm" and
-Algorithm "upd of A_df" of our paper).
+"""The streaming directly-follows algorithm A_df.
 
-It is our fixed-buffer adaptation of the directly-follows tracking of Mühlmeyer et al. (BPMW 2026,
+It is a fixed-buffer adaptation of the directly-follows tracking of Mühlmeyer et al. (BPMW 2026,
 Section 3.1), who store the last activity of each object, and the arcs and start activities as sets
 without a size limit. They derive the end activities from the tracked objects. A_df counts them in
 B_end instead, where those of evicted objects remain until B_end evicts them. Fixed-size buffers
@@ -18,7 +17,7 @@ when new objects are inserted. A count in B_end that would drop to 0 is deleted 
 holds only end activities and the model is (dom(arc), dom(start), dom(end)). If arc, start and end
 never evict and no object is evicted prematurely, it equals the offline directly-follows model.
 
-A_df is not registered, so it cannot be chosen in the app: it is the example of the paper and the
+A_df is not registered, so it cannot be chosen in the app: it is the
 directly-follows part of A_ocpt, not an algorithm of its own.
 """
 

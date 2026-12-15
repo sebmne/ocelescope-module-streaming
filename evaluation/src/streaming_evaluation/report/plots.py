@@ -243,7 +243,7 @@ def _style_axes(ax: Axes) -> None:
 
 
 def save(figure: Figure, path: Path) -> list[Path]:
-    """Saves the figure as PNG (for the report) and PDF (for the paper)."""
+    """Saves the figure as PNG (for the report) and PDF (for print)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     paths = [path.with_suffix(".png"), path.with_suffix(".pdf")]
     figure.savefig(paths[0], dpi=200)

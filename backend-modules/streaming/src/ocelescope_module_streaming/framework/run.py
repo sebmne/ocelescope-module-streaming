@@ -1,4 +1,4 @@
-"""Runs (paper, Definition "Run") and monitors that observe them.
+"""Runs and monitors that observe them.
 
 The run of A on S is b_0, b_1, ... with b_0 empty and b_i = upd(b_{i-1}, s_i); the model after s_i
 is emit(b_i). A `Run` processes items one at a time, so a caller can emit the model whenever it
@@ -80,8 +80,8 @@ class BufferStats:
 
 
 class BufferMonitor:
-    """Counts insertions, evictions and premature evictions (paper, Definition "Premature
-    Eviction") of every buffer of an algorithm, including the buffers of its heuristics.
+    """Counts insertions, evictions and premature evictions of every
+    buffer of an algorithm, including the buffers of its heuristics.
 
     An eviction of k is premature if k is inserted again later. The monitor keeps the set of
     evicted keys that were not inserted again, so its memory grows with the stream.

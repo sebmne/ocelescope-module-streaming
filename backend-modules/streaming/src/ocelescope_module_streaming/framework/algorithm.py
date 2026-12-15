@@ -1,4 +1,4 @@
-"""Streaming algorithms (paper, Definition "Streaming Algorithm").
+"""Streaming algorithms.
 
 A streaming algorithm A = (B_1, ..., B_n, upd, emit) has buffers and two functions on their
 contents: upd(b, s) processes an item by finitely many applications of ins and del, and emit(b)
@@ -43,10 +43,10 @@ class BufferSpec:
             `object_type` and `activity`), as the lifecycle heuristic requires.
         default_capacity: The capacity used when a run does not configure the buffer.
         holds_model: Whether `emit` reads this buffer, so that evicting from it loses part of
-            the model even if the eviction is not premature (condition (ii) of the paper).
+            the model even if the eviction is not premature.
         model_sized: Whether the keys consist of activities and object types only, so that the
-            buffer never holds more entries than the model, however long the stream is (paper,
-            Definition "Model-Sized and Stream-Sized Buffers"). Otherwise the keys contain
+            buffer never holds more entries than the model, however long the stream is (a
+            model-sized buffer). Otherwise the keys contain
             objects, events or positions of the stream, and the buffer is stream-sized.
     """
 
@@ -108,7 +108,7 @@ class StreamingAlgorithm(ABC, Generic[M]):
             their default capacity and FIFO.
         params: Parameters of the algorithm, validated with `Params`.
         clock: The clock of the run; a new one by default.
-        unbounded: Creates every buffer without a capacity, for the unbounded run of the paper.
+        unbounded: Creates every buffer without a capacity, for the unbounded run.
         key_order: The fixed order on keys with which all heuristics break ties; the natural
             order of the keys by default.
 

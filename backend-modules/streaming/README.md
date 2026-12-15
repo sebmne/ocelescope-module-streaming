@@ -6,14 +6,15 @@ An [Ocelescope](https://www.ocelescope.org) backend module. It is a FastAPI app
 that `ocelescope-backend` discovers through the `ocelescope_backend.modules`
 entry point in `pyproject.toml` and serves under `/modules/streaming/v1`.
 
-The code follows the buffer-based framework of the paper (`paper/framework.tex`):
+A streaming algorithm keeps its state in buffers of bounded capacity; when a buffer is full, the heuristic that
+serves it selects the entry to evict. The code is organized as follows:
 
 - `stream/` — stream items, well-formedness, and the replay of an OCEL (`stream/ocel.py`)
 - `framework/` — buffers (`ins`, `del`), heuristics over the buffer history with private buffers,
   streaming algorithms (`upd`, `emit`), runs and monitors (evictions, premature evictions, fill)
 - `heuristics/` — FIFO, LRU, LFU, LFU-DA, Random, and the lifecycle heuristic
 - `algorithms/` — the streaming algorithms:
-  - `directly_follows.py` — `A_df`, **our fixed-buffer adaptation** of the directly-follows tracking of Mühlmeyer
+  - `directly_follows.py` — `A_df`, a fixed-buffer adaptation of the directly-follows tracking of Mühlmeyer
     et al. (BPMW 2026), and its variant `A_df'` (`directly_follows_prime.py`)
   - `liss_ocdfg.py`, `liss_ocpn.py`, `liss_totem.py` — the OC-DFG, OCPN and TOTeM of Liss et al. (SMA4PM 2025)
   - `ocpt.py` — `A_ocpt`, the OCPT discovery of Mühlmeyer et al. (BPMW 2026), adapted to fixed buffers
@@ -24,8 +25,9 @@ The code follows the buffer-based framework of the paper (`paper/framework.tex`)
 - `api/` — catalog and live replays on background threads
 - `module.py` — module class `Streaming` (key `streaming`)
 
-Install it next to `ocelescope-backend` (e.g. as a uv workspace member of an
-Ocelescope module project) and run `ocelescope-backend serve`.
+In this repository it is a uv workspace member and runs with `pnpm run dev` from the repository root (see the
+[root README](../../README.md)). Elsewhere, install it next to `ocelescope-backend` and run
+`ocelescope-backend serve`.
 
 Run the checks with `pnpm run check:backend` from the repository root.
 

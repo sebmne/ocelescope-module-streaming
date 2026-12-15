@@ -223,7 +223,7 @@ def _precision_recall(rows: pd.DataFrame, measure: str) -> list[str]:
 
 
 def mean_contributions(games: pd.DataFrame) -> pd.DataFrame:
-    """The mean contributions of the buffers (paper, Definition "Mean Loss Game"): per heuristic,
+    """The mean contributions of the buffers (the mean loss game): per heuristic,
     log and measure, the mean over the levels F of the experiment. By the linearity of the Shapley
     value, the mean of the `shapley.<buffer>` rows is the Shapley value of the mean loss over F; the
     mean of the `interaction.<a>.<b>` rows is the mean interaction.
