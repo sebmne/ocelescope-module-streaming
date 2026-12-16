@@ -1,4 +1,4 @@
-"""The lifecycle heuristic (paper, Definition "Lifecycle Heuristic").
+"""The lifecycle heuristic.
 
 For a buffer whose values carry an object type ot and a last activity a, a full buffer evicts the
 object that exceeds its expected lifetime the most:

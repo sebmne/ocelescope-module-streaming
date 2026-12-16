@@ -1,10 +1,10 @@
-"""Stream items (paper, Definition "Stream Item").
+"""Stream items.
 
 An item is a pair (x, t) of an event, an O2O update or an attribute update x and a timestamp t.
 Each position of a stream holds a single item; simultaneous items follow each other with equal
 timestamps.
 
-Deviation from the set notation of the paper: the qualified event-to-object relations R of an
+Deviation from the set notation: the qualified event-to-object relations R of an
 event are stored as a tuple in a fixed order (the order of the log). The set R is recovered by
 ignoring the order, but keeping it makes runs deterministic, since the order in which `upd`
 inserts the objects of an item determines which keys are evicted.

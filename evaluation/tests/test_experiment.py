@@ -202,7 +202,7 @@ def test_the_experiment_sets_the_workers(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 @pytest.mark.parametrize("path", sorted((Path(__file__).parent.parent / "experiments").glob("*.toml")))
-def test_the_experiments_of_the_paper_are_valid(path: Path) -> None:
+def test_the_bundled_experiments_are_valid(path: Path) -> None:
     load_experiment(path)
 
 

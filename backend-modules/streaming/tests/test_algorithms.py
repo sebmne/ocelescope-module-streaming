@@ -54,8 +54,8 @@ def test_unbounded_df_run_yields_the_model_of_the_example() -> None:
     assert ocdfg_elements(model) == running_example_df()
 
 
-def test_df_bounded_run_of_the_paper() -> None:
-    # Example "Bounded Run": capacity 4 and LRU for B_obj, 10 and LRU for the others.
+def test_df_bounded_example_run() -> None:
+    # The bounded example run: capacity 4 and LRU for B_obj, 10 and LRU for the others.
     buffers = {"obj": lru(4), "arc": lru(10), "start": lru(10), "end": lru(10)}
     algorithm = DirectlyFollows(buffers, key_order=EXAMPLE_KEY_ORDER)
     model = run(algorithm, running_example())

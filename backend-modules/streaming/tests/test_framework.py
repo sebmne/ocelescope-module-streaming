@@ -1,4 +1,4 @@
-"""Buffers, heuristics and runs against the definitions of the paper.
+"""Buffers, heuristics and runs against their definitions.
 
 Each heuristic is compared with a reference that evaluates its formula on all records of the
 buffer, stored explicitly, and breaks ties by the natural order of the keys.
@@ -343,7 +343,7 @@ def test_lifecycle_rejects_buffers_without_activities() -> None:
         PlainObjectBuffer({"objects": BufferConfig(capacity=4, heuristic=HeuristicConfig(name="lifecycle"))})
 
 
-# The bounded run of the paper's Example "Bounded Run" on B_obj
+# The bounded example run on B_obj
 
 
 class ObjectBuffer(StreamingAlgorithm[dict[str, Seen]]):

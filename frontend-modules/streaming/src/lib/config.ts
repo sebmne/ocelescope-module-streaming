@@ -59,7 +59,7 @@ export function heuristicParams(info: HeuristicInfo | undefined, params: Record<
 
 /**
  * The memory of a buffer in entries: its capacity plus the capacities of the private buffers of
- * its heuristic, recursively (paper: the sum of all capacities).
+ * its heuristic, recursively (the sum of all capacities).
  */
 export function bufferMemory(catalog: Catalog, capacity: number, heuristicName: string, params?: Record<string, unknown>): number {
   const info = findHeuristic(catalog, heuristicName);

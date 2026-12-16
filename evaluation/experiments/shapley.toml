@@ -1,4 +1,4 @@
-# The contribution of the stream-sized buffers to the loss (paper, Section "Contribution of the Buffers").
+# The contribution of the stream-sized buffers to the loss of quality (Shapley values of the loss game).
 # Every coalition of bounded stream-sized buffers runs at every level f, each buffer keeping f times its own
 # peak: at most 2^3 - 1 = 7 runs per log, heuristic, seed and level.
 # Run with: uv run --package ocelescope-streaming-evaluation streaming-eval run evaluation/experiments/shapley.toml

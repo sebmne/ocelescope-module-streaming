@@ -1,4 +1,4 @@
-"""Buffers (paper, Definition "Buffer").
+"""Buffers.
 
 A buffer B = (K, V, c, H) holds a partial function b: K -> V with at most c keys. It changes
 through two operations:

@@ -21,8 +21,8 @@ def test_without_evictions_there_are_no_end_activities() -> None:
     assert model == {**ocdfg_elements(run(DirectlyFollows(unbounded=True), running_example())), "ends": set()}
 
 
-def test_the_bounded_run_of_the_paper() -> None:
-    # Example "Bounded Run": s7 evicts o2 (at "place") and o1 (at "ship"), s8 evicts i1 (at "ship").
+def test_the_bounded_example_run() -> None:
+    # The bounded example run: s7 evicts o2 (at "place") and o1 (at "ship"), s8 evicts i1 (at "ship").
     algorithm = DirectlyFollowsPrime(with_objects(4), key_order=EXAMPLE_KEY_ORDER)
     model = ocdfg_elements(run(algorithm, running_example()))
     assert dict(algorithm.buffers["end"].items()) == {(ORDER, "place"): 1, (ORDER, "ship"): 1, (ITEM, "ship"): 1}

@@ -1,4 +1,4 @@
-# The memory-budget sweep of the paper (Section "Evaluation").
+# The memory-budget sweep: every algorithm and heuristic at shrinking fractions of the memory M_H.
 # Run with: uv run --package ocelescope-streaming-evaluation streaming-eval run evaluation/experiments/budget_sweep.toml
 
 name = "budget_sweep"

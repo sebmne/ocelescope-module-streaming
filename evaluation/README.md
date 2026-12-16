@@ -1,7 +1,6 @@
 # Evaluation of the streaming algorithms
 
-The pipeline behind the evaluation section of the paper (`paper/evaluation.tex`). It compares the
-streaming algorithms of `ocelescope-module-streaming` under a memory budget with their unbounded runs.
+The evaluation pipeline of the streaming module. It compares the streaming algorithms of `ocelescope-module-streaming` under a memory budget with their unbounded runs.
 
 ## What it does
 
@@ -19,7 +18,11 @@ algorithm A and a heuristic H that serves all buffers of A. For every workpiece:
 3. **Budgeted runs.** For every budget fraction f, the budget M = f · M_H is split over the buffers
    by water-filling: every buffer gets M_b = min(need_b, λ), with the highest level λ at which the
    budgets add up to at most M. Small buffers thus get their peaks first, and the large ones share
-   the rest equally. The capacity of a buffer is the largest whose memory fits into M_b. A runs on
+   the rest equally. The histogram of the lifecycle heuristic, whose capacity is a parameter of
+   the heuristic, takes part in the water-filling on its own (its need is all η pairs) and gets
+   the largest capacity that fits into its budget. The capacity of a buffer is the largest whose
+   memory, including all private buffers, fits into the budgets of the buffer and its histogram;
+   for every other heuristic, that is its own budget M_b. A runs on
    S, and its final model is compared with that of the unbounded run. At f = 1 nothing is evicted,
    for every heuristic, so every score is 1.
 4. **Timed runs.** Every budgeted run is repeated without monitors, and upd is timed for every
@@ -38,8 +41,8 @@ algorithm A and a heuristic H that serves all buffers of A. For every workpiece:
 Buffers that H cannot serve (the lifecycle heuristic needs object types and activities) use the
 fallback heuristic of the experiment.
 
-An experiment with `kind = "shapley"` (`experiments/shapley.toml`) replaces step 2 with the loss
-game of the paper (Definition "Loss Game"); its `fractions` are the levels f. The players are the
+An experiment with `kind = "shapley"` (`experiments/shapley.toml`) replaces steps 2 and 3 with a
+loss game; its `fractions` are the levels f. The players are the
 stream-sized buffers (`BufferSpec.model_sized` is false): A_ocpt has `obj` and `div`, the
 algorithms of Liss et al. all their buffers. At every level f, every coalition T of players is
 bounded: each of its buffers keeps max(1, ⌊f · peak⌋) entries, relative to its own peak in the
@@ -49,8 +52,8 @@ budget M and no water-filling. The loss L_f(T) is the drop of the first headline
 unbounded run, averaged over the seeds of a randomized heuristic. The run "shapley" holds the
 Shapley value of each player (`shapley.<buffer>`), which add up to `loss` = L_f(N), and the
 interaction of every pair (`interaction.<a>.<b>` = L_f({a, b}) − L_f({a}) − L_f({b})). That takes at
-most 7 bounded runs per level. The report shows the mean contributions over all levels (Definition
-"Mean Loss Game") as a beeswarm per algorithm (a row per buffer, a dot per heuristic and log), the
+most 7 bounded runs per level. The report shows the mean contributions over all levels (the
+mean loss game) as a beeswarm per algorithm (a row per buffer, a dot per heuristic and log), the
 mean interactions as a table, and the games of every level as tables.
 
 ## Usage
@@ -76,8 +79,21 @@ The output goes to `evaluation/results/<experiment>/`:
   fraction), the number of `events` in each histogram `bin` (bin i holds the times t in ns with
   ⌊50 · log10 t⌋ = i)
 
-New logs are added to `data/event_logs.json`. The experiments of the paper name no `logs`, so they
-run on every log of the catalog.
+## Data
+
+The logs come from the catalog `data/event_logs.json` in the repository root (an experiment can
+point to another with `catalog`, relative to the experiment file). The DuckDB files live in
+`data/event_logs/`; two of the six logs are not in the repository and have to be added first, see
+the [root README](../README.md#event-logs). The bundled experiments name no `logs`, so they run on
+every log of the catalog. To run on some logs only, add their keys to the experiment:
+
+```toml
+logs = ["container-logistics", "order-management", "procure-to-pay", "hinge"]
+```
+
+New logs are added to `data/event_logs.json`.
+
+## Parallelism and timings
 
 A process keeps the stream of its workpiece. For logs whose streams do not fit into memory once
 per process, an experiment can set `workers`. `--workers` overrides the setting of an experiment;
@@ -130,7 +146,7 @@ recall = runs.filter(pl.col("run") == "budgeted", pl.col("measure") == "structur
 - **A new log:** add it to `data/event_logs.json`.
 - **A new heuristic:** register it in the framework (`register_heuristic`). Its memory is read from
   its buffers, so the budget needs nothing else. If one of its private buffers has a capacity of
-  its own, add a rule with `budget.register_budget_rule`.
+  its own, declare it as a `budget.PrivateShare` with `budget.register_private_share`.
 - **A new algorithm:** register it in the framework (`register_algorithm`) and register a `Target`
   for its key in `streaming_evaluation/targets/`: what to observe after a run and the comparison.
   An offline miner in `tests/oracles/` checks its unbounded run. Algorithms with the same kind of model can share a target.

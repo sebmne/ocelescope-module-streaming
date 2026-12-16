@@ -1,4 +1,4 @@
-"""Heuristics (paper, Definition "Heuristic") and their private buffers.
+"""Heuristics and their private buffers.
 
 A heuristic H = (P_1, ..., P_m, h, u) has private buffers P_1, ..., P_m, a selection function
 h(b, p, i) that picks the key to evict from the content b of the buffer it serves, given the
@@ -11,9 +11,9 @@ Statistics per buffered key, such as the position of the first or last insertion
 `PrivateBuffer` with the capacity of the buffer the heuristic serves. Its keys are always the
 buffered keys, so it never has to evict. A heuristic may also own buffers with their own
 heuristics (the histogram of the lifecycle heuristic is a `Buffer` with LFU); every chain of such
-buffers ends in a heuristic without them, as the paper requires.
+buffers ends in a heuristic without them.
 
-Ties are broken by a fixed order on the keys (paper, Table "Cache replacement strategies"): among
+Ties are broken by a fixed order on the keys: among
 equally ranked keys, the least in the order is selected. The order is a sort key, `natural_order`
 by default; an algorithm can be given another one.
 

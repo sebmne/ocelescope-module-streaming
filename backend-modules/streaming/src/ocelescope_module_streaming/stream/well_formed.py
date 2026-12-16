@@ -1,4 +1,4 @@
-"""Well-formedness of streams (paper, Definition "Object-Centric Event Stream").
+"""Well-formedness of object-centric event streams.
 
 A stream is well-formed if (i) its timestamps never decrease and (ii) every object always has the
 same type. Checking (ii) needs the type of every object seen so far, so the checker uses memory

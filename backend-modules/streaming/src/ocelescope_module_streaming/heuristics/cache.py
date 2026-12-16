@@ -1,5 +1,4 @@
-"""The cache replacement strategies of Liss et al. as heuristics (paper, Table "Cache replacement
-strategies").
+"""The cache replacement strategies of Liss et al. as heuristics.
 
 Each heuristic except random replacement has one private buffer p with the capacity c of the
 buffer it serves. On insertion, u sets the statistics p(k) of the key; on eviction or deletion, it

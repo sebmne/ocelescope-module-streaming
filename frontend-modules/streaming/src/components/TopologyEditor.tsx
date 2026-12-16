@@ -16,7 +16,7 @@ type TopologyEditorProps = {
 };
 
 /**
- * The buffer topology of an algorithm, drawn like the framework figure of the paper: an item
+ * The buffer topology of an algorithm, drawn as a data flow: an item
  * enters `upd`, which inserts into the buffers; `emit` reads the buffers that hold the model.
  * Each buffer shows its capacity, its heuristic and the heuristic's private buffers, and all of
  * them can be edited here. Dashed arrows are the couplings that the parameters enable: what `upd`
